@@ -303,3 +303,66 @@ dialog .pill { font-size: 19px; padding: 0 23px; height: 50px; min-width: 120px 
 @media (prefers-reduced-motion: reduce) {
   *, *::after { animation: none !important; transition: none !important }
 }
+#marks { position: absolute; inset: 0; pointer-events: none; z-index: 1 }
+#marks span {
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+  border-radius: 28%;
+  box-shadow: inset 0 0 0 .6rem #ff792b, inset 0 0 0 .87rem #fff5d4, 0 0 .8rem #94400975;
+}
+#marks b {
+  position: absolute;
+  top: -8%;
+  left: -5%;
+  display: grid;
+  place-items: center;
+  width: 36%;
+  height: 36%;
+  border-radius: 50%;
+  color: white;
+  font: 1000 3.1rem/1 system-ui,sans-serif;
+  background: #f5681c;
+  box-shadow: 0 0 0 .32rem white, 0 .5rem .6rem #90390b77;
+}
+#marks .safe { box-shadow: inset 0 0 0 .6rem #18d897, inset 0 0 0 .87rem white }
+#marks .safe b { background: #08ae78 }
+#marks .new {
+  scale: .67;
+  background: #36e7acbd;
+  box-shadow: 0 .5rem .9rem #2e84a84d;
+  border: .6rem dashed #f6fff7;
+}
+#marks .new b { inset: 0; width: 100%; height: 100%; background: none; box-shadow: none; font-size: 8rem; text-shadow: 0 .35rem #009b6e }
+.tip {
+  width: max-content;
+  max-width: 109%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 1.6rem;
+  padding: .55rem 2.6rem .55rem .6rem;
+  background: #fffffff2;
+  border-radius: 6rem;
+  font-size: max(2.54rem,12px);
+  color: #235680;
+  box-shadow: 0 .35rem 1rem #2588c833;
+}
+.forecast {
+  background: linear-gradient(#269eff,#1469d9);
+  color: white;
+  border-radius: 6rem;
+  padding: .8rem 2.2rem;
+  gap: 1rem;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.forecast svg { width: 3.4rem }
+#message { padding: 0; background: none; color: inherit; font-size: inherit; box-shadow: none }
+@media (max-aspect-ratio: 1/1) {
+  .tip { font-size: 3.26rem; gap: 1.2rem; padding-right: 1.8rem }
+  .forecast { padding: 1rem 1.9rem }
+}
+@media (max-height: 550px) and (orientation:landscape) { .tip { font-size: 3.2rem } }

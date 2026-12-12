@@ -176,7 +176,73 @@ const Game = (() => {
     return { board, waves, shuffled };
   }
 
-  return { create, hint, play };
+  // Add at concave corners or gaps. Test every subset of losses because a player
+  // can save any combination of the marked cells during the three moves.
+  function forecast(board) {
+    const indices = [...board.keys()];
+    const occupied = (map, i) => map[i] != null;
+    const neighbors = (map, i) => [i - 8, i + 8, i - 1, i + 1].filter(j =>
+      occupied(map, j) && distance(i, j) === 1);
+    const coast = indices.filter(i => typeof board[i] === 'number' &&
+      (i % 8 === 0 || i % 8 === 7 || board[i - 1] === null || board[i + 1] === null) &&
+      (i % 8 <= 2 || i % 8 >= 5));
+    const map = board.slice(), gain = [], risk = [];
+    while (gain.length < 2 && map.filter(v => v !== null).length < 62) {
+      const choices = indices.filter(i => {
+        if (map[i] !== null || !neighbors(map, i).some(j => Math.abs(i-j) === 1)) return false;
+        const expanded = map.slice();
+        expanded[i] = 0;
+        return solid(expanded);
+      });
+      if (!choices.length) break;
+      const i = pick(choices);
+      map[i] = 0;
+      gain.push(i);
+    }
+
+    function solid(cells) {
+      for (let r = 0; r < 8; r++) {
+        const row = cells.slice(r * 8, r * 8 + 8);
+        if (row.filter(v => v !== null).length < 3) return false;
+        const span = row.slice(row.findIndex(v => v !== null), row.findLastIndex(v => v !== null) + 1);
+        if (span.some((v, x) => v === null && span[x+1] === null)) return false;
+      }
+      return indices.every(i => {
+        if (cells[i] === null) return true;
+        const adj = neighbors(cells, i);
+        return adj.length >= 2 && adj.some(j => {
+          const d = j - i;
+          return occupied(cells, i-d) && distance(i, i-d) === 1 ||
+            occupied(cells, j+d) && distance(j, j+d) === 1;
+        });
+      });
+    }
+    const variants = [map];
+    while (coast.length && risk.length < 3) {
+      const i = coast.splice(Math.floor(Math.random()*coast.length), 1)[0];
+      const options = variants.map(b => { const copy = b.slice(); copy[i] = null; return copy; });
+      if (options.every(solid)) {
+        risk.push(i);
+        variants.push(...options);
+      }
+    }
+    return { gain, risk };
+  }
+
+  function wind(input, gain, loss) {
+    const board = input.slice();
+    for (const i of loss) if (!power(board[i])) board[i] = null;
+    for (const i of gain) {
+      board[i] = pick(colors.filter(c => {
+        board[i] = c;
+        return !matches(board).length;
+      }));
+    }
+    if (!hint(board)) deal(board, false);
+    return board;
+  }
+
+  return { create, hint, play, forecast, wind };
 })();
 
 if (typeof module !== 'undefined') module.exports = Game;
