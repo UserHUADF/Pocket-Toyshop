@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#4eb6fc">
-  <title>云朵消消岛</title>
+  <title>云朵消消岛 · 起风啦</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="engine.js"></script>
   <script defer src="play.js"></script>
@@ -54,21 +54,23 @@
     </div>
     <section class="game" aria-label="消除棋盘">
       <div id="board"></div>
+      <div id="marks" aria-hidden="true"></div>
       <div id="effects" aria-hidden="true"></div>
-      <p class="tip"><span id="message" role="status"></span></p>
+      <p class="tip"><span class="forecast"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 11h14c7 0 5-10-1-7m-13 13h23c6 0 5-8 0-7M6 23h12c6 0 4 8-1 6"/></svg><span id="count"></span></span><span id="message" role="status"></span></p>
     </section>
   </main>
 
   <dialog id="guide" aria-labelledby="helpTitle">
     <button class="close" aria-label="关闭">×</button>
-    <h2 id="helpTitle">怎么玩</h2>
+    <h2 id="helpTitle">云岛起风啦</h2>
+    <p><b>每走 3 步，风会改变地形。</b>橙框里的动物被消除，格子就能保住，框上会打勾。道具和连消都能救格子。起风时，没守住的格子会被吹走，绿色加号处长出新格。</p>
     <p>滑动或依次点选相邻的动物，横竖连成 3 个同类即可消除。用完步数前达到目标分数就能过关。</p>
     <ul>
       <li><span class="piece row"></span><div><b>小火箭 · 直线四连</b>横向清除整行，竖向清除整列。</div></li>
       <li><span class="piece burst"></span><div><b>星星糖 · 田字形、T 形或 L 形</b>清除周围 3 × 3 区域。</div></li>
       <li><span class="piece rainbow"></span><div><b>彩虹球 · 直线五连及以上</b>交换消除指定种类，单击消除数量最多的一种动物。</div></li>
     </ul>
-    <p>每局自带两个随机道具，点击或交换即可使用。道具能相互触发，连锁消除会加分。</p>
+    <p>点击或交换道具即可使用。连消只算一步，无法消除的交换不扣步数。</p>
     <button class="pill mint dismiss">知道了</button>
   </dialog>
 

@@ -5,7 +5,7 @@ const names = { 0: '粉兔', 1: '小鸡', 2: '青蛙', 3: '企鹅', 4: '紫熊',
   row: '横向火箭', col: '纵向火箭', burst: '星星糖', rainbow: '彩虹球' };
 const animals = ['rabbit', 'chick', 'frog', 'penguin', 'bear'];
 const maxMoves = 20;
-const intro = '交换相邻方块，三连消除，四连生成道具';
+const intro = '消到橙框就能守住格子，绿框会长出新格';
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 let level = 1, score, moves, target, board, cells;
 let selected = null, drag = null, busy = false;
@@ -96,6 +96,12 @@ function start() {
   update();
   $('message').textContent = intro;
   $('effects').replaceChildren();
+  drawBoard();
+  planWind();
+  animate($('board'), [{ transform: 'scale(.92)', opacity: .1 }, { transform: 'scale(1)', opacity: 1 }], 240);
+}
+
+function drawBoard() {
   $('board').innerHTML = terrain();
   cells = board.map((tile, i) => {
     if (tile === null) return null;
@@ -112,7 +118,6 @@ function start() {
     return cell;
   });
   paint(board);
-  animate($('board'), [{ transform: 'scale(.92)', opacity: .1 }, { transform: 'scale(1)', opacity: 1 }], 240);
 }
 
 function animate(element, frames, duration) {
@@ -183,6 +188,51 @@ async function resolve(wave, combo) {
   await Promise.all(falls);
 }
 
+let forecast, protectedCells;
+function planWind() {
+  forecast = moves >= 3 ? Game.forecast(board) : null;
+  protectedCells = new Set();
+  showWind();
+}
+
+function showWind() {
+  const markers = $('marks');
+  markers.replaceChildren();
+  $('count').textContent = forecast ? (3 - (maxMoves - moves) % 3) + ' 步后起风' : '风停了';
+  if (!forecast) return;
+  for (const i of [...forecast.risk, ...forecast.gain]) {
+    const marker = document.createElement('span');
+    const isNew = forecast.gain.includes(i), safe = protectedCells.has(i);
+    marker.className = isNew ? 'new' : safe ? 'safe' : 'risk';
+    marker.style.left = (i % 8) * 12.5 + '%';
+    marker.style.top = (i >> 3) * 12.5 + '%';
+    marker.innerHTML = '<b>' + (isNew ? '+' : safe ? '✓' : '!') + '</b>';
+    markers.append(marker);
+  }
+}
+
+async function blow() {
+  const { gain, risk } = forecast;
+  const loss = risk.filter(i => !protectedCells.has(i));
+  $('count').textContent = '起风啦';
+  $('marks').replaceChildren();
+  chime(440, 587, 784);
+  await Promise.all(loss.map(i => animate(cells[i], [
+    { transform: 'scale(1)' },
+    { transform: 'scale(1.08)', offset: .25 },
+    { transform: 'translate(55%,-65%) scale(.25) rotate(18deg)', opacity: 0 }
+  ], 320)));
+  board = Game.wind(board, gain, loss);
+  drawBoard();
+  $('message').textContent = `新增 ${gain.length} 格 · 守住 ${protectedCells.size} 格 · 吹走 ${loss.length} 格`;
+  await Promise.all(gain.map(i => animate(cells[i], [
+    { transform: 'translate(-50%,25%) scale(.15)', opacity: 0 },
+    { transform: 'scale(1.14)', opacity: 1, offset: .7 },
+    { transform: 'scale(1)' }
+  ], 360)));
+  planWind();
+}
+
 function unmark() {
   for (const cell of cells) cell?.classList.remove('chosen', 'hinted');
   selected = null;
@@ -191,7 +241,7 @@ function unmark() {
 async function play(a, b) {
   unmark();
   busy = true;
-  $('message').textContent = intro;
+  $('message').textContent = forecast ? intro : '最后两步，冲刺吧！';
   const result = Game.play(board, a, b);
   if (a !== b) {
     await Promise.all([a, b].map((i, k) => {
@@ -212,6 +262,13 @@ async function play(a, b) {
   paint(result.waves[0].before);
   for (const [i, wave] of result.waves.entries()) await resolve(wave, i + 1);
   board = result.board;
+  if (forecast) {
+    for (const i of forecast.risk) {
+      if (typeof board[i] === 'string' || result.waves.some(w => w.removed.includes(i))) protectedCells.add(i);
+    }
+    if (score < target && (maxMoves - moves) % 3 === 0) await blow();
+    else showWind();
+  }
   if (score >= target || moves === 0) {
     const win = score >= target;
     $('reward').className = 'piece ' + (win ? 'burst' : 'rabbit');
@@ -237,7 +294,7 @@ function tap(i) {
   const deselect = selected === i;
   if (selected !== null || !cells[i].classList.contains('hinted')) {
     unmark();
-    $('message').textContent = intro;
+    $('message').textContent = forecast ? intro : '最后两步，冲刺吧！';
   }
   if (!deselect) {
     cells[i].classList.add('chosen');

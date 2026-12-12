@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#4eb6fc">
-  <title>云朵消消岛</title>
+  <title>云朵消消岛 · 起风啦</title>
   <style>
 * { box-sizing: border-box }
 :root {
@@ -311,6 +311,69 @@ dialog .pill { font-size: 19px; padding: 0 23px; height: 50px; min-width: 120px 
 @media (prefers-reduced-motion: reduce) {
   *, *::after { animation: none !important; transition: none !important }
 }
+#marks { position: absolute; inset: 0; pointer-events: none; z-index: 1 }
+#marks span {
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+  border-radius: 28%;
+  box-shadow: inset 0 0 0 .6rem #ff792b, inset 0 0 0 .87rem #fff5d4, 0 0 .8rem #94400975;
+}
+#marks b {
+  position: absolute;
+  top: -8%;
+  left: -5%;
+  display: grid;
+  place-items: center;
+  width: 36%;
+  height: 36%;
+  border-radius: 50%;
+  color: white;
+  font: 1000 3.1rem/1 system-ui,sans-serif;
+  background: #f5681c;
+  box-shadow: 0 0 0 .32rem white, 0 .5rem .6rem #90390b77;
+}
+#marks .safe { box-shadow: inset 0 0 0 .6rem #18d897, inset 0 0 0 .87rem white }
+#marks .safe b { background: #08ae78 }
+#marks .new {
+  scale: .67;
+  background: #36e7acbd;
+  box-shadow: 0 .5rem .9rem #2e84a84d;
+  border: .6rem dashed #f6fff7;
+}
+#marks .new b { inset: 0; width: 100%; height: 100%; background: none; box-shadow: none; font-size: 8rem; text-shadow: 0 .35rem #009b6e }
+.tip {
+  width: max-content;
+  max-width: 109%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 1.6rem;
+  padding: .55rem 2.6rem .55rem .6rem;
+  background: #fffffff2;
+  border-radius: 6rem;
+  font-size: max(2.54rem,12px);
+  color: #235680;
+  box-shadow: 0 .35rem 1rem #2588c833;
+}
+.forecast {
+  background: linear-gradient(#269eff,#1469d9);
+  color: white;
+  border-radius: 6rem;
+  padding: .8rem 2.2rem;
+  gap: 1rem;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.forecast svg { width: 3.4rem }
+#message { padding: 0; background: none; color: inherit; font-size: inherit; box-shadow: none }
+@media (max-aspect-ratio: 1/1) {
+  .tip { font-size: 3.26rem; gap: 1.2rem; padding-right: 1.8rem }
+  .forecast { padding: 1rem 1.9rem }
+}
+@media (max-height: 550px) and (orientation:landscape) { .tip { font-size: 3.2rem } }
 </style>
 </head>
 <body>
@@ -358,21 +421,23 @@ dialog .pill { font-size: 19px; padding: 0 23px; height: 50px; min-width: 120px 
     </div>
     <section class="game" aria-label="消除棋盘">
       <div id="board"></div>
+      <div id="marks" aria-hidden="true"></div>
       <div id="effects" aria-hidden="true"></div>
-      <p class="tip"><span id="message" role="status"></span></p>
+      <p class="tip"><span class="forecast"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 11h14c7 0 5-10-1-7m-13 13h23c6 0 5-8 0-7M6 23h12c6 0 4 8-1 6"/></svg><span id="count"></span></span><span id="message" role="status"></span></p>
     </section>
   </main>
 
   <dialog id="guide" aria-labelledby="helpTitle">
     <button class="close" aria-label="关闭">×</button>
-    <h2 id="helpTitle">怎么玩</h2>
+    <h2 id="helpTitle">云岛起风啦</h2>
+    <p><b>每走 3 步，风会改变地形。</b>橙框里的动物被消除，格子就能保住，框上会打勾。道具和连消都能救格子。起风时，没守住的格子会被吹走，绿色加号处长出新格。</p>
     <p>滑动或依次点选相邻的动物，横竖连成 3 个同类即可消除。用完步数前达到目标分数就能过关。</p>
     <ul>
       <li><span class="piece row"></span><div><b>小火箭 · 直线四连</b>横向清除整行，竖向清除整列。</div></li>
       <li><span class="piece burst"></span><div><b>星星糖 · 田字形、T 形或 L 形</b>清除周围 3 × 3 区域。</div></li>
       <li><span class="piece rainbow"></span><div><b>彩虹球 · 直线五连及以上</b>交换消除指定种类，单击消除数量最多的一种动物。</div></li>
     </ul>
-    <p>每局自带两个随机道具，点击或交换即可使用。道具能相互触发，连锁消除会加分。</p>
+    <p>点击或交换道具即可使用。连消只算一步，无法消除的交换不扣步数。</p>
     <button class="pill mint dismiss">知道了</button>
   </dialog>
 
@@ -570,7 +635,73 @@ const Game = (() => {
     return { board, waves, shuffled };
   }
 
-  return { create, hint, play };
+  // Add at concave corners or gaps. Test every subset of losses because a player
+  // can save any combination of the marked cells during the three moves.
+  function forecast(board) {
+    const indices = [...board.keys()];
+    const occupied = (map, i) => map[i] != null;
+    const neighbors = (map, i) => [i - 8, i + 8, i - 1, i + 1].filter(j =>
+      occupied(map, j) && distance(i, j) === 1);
+    const coast = indices.filter(i => typeof board[i] === 'number' &&
+      (i % 8 === 0 || i % 8 === 7 || board[i - 1] === null || board[i + 1] === null) &&
+      (i % 8 <= 2 || i % 8 >= 5));
+    const map = board.slice(), gain = [], risk = [];
+    while (gain.length < 2 && map.filter(v => v !== null).length < 62) {
+      const choices = indices.filter(i => {
+        if (map[i] !== null || !neighbors(map, i).some(j => Math.abs(i-j) === 1)) return false;
+        const expanded = map.slice();
+        expanded[i] = 0;
+        return solid(expanded);
+      });
+      if (!choices.length) break;
+      const i = pick(choices);
+      map[i] = 0;
+      gain.push(i);
+    }
+
+    function solid(cells) {
+      for (let r = 0; r < 8; r++) {
+        const row = cells.slice(r * 8, r * 8 + 8);
+        if (row.filter(v => v !== null).length < 3) return false;
+        const span = row.slice(row.findIndex(v => v !== null), row.findLastIndex(v => v !== null) + 1);
+        if (span.some((v, x) => v === null && span[x+1] === null)) return false;
+      }
+      return indices.every(i => {
+        if (cells[i] === null) return true;
+        const adj = neighbors(cells, i);
+        return adj.length >= 2 && adj.some(j => {
+          const d = j - i;
+          return occupied(cells, i-d) && distance(i, i-d) === 1 ||
+            occupied(cells, j+d) && distance(j, j+d) === 1;
+        });
+      });
+    }
+    const variants = [map];
+    while (coast.length && risk.length < 3) {
+      const i = coast.splice(Math.floor(Math.random()*coast.length), 1)[0];
+      const options = variants.map(b => { const copy = b.slice(); copy[i] = null; return copy; });
+      if (options.every(solid)) {
+        risk.push(i);
+        variants.push(...options);
+      }
+    }
+    return { gain, risk };
+  }
+
+  function wind(input, gain, loss) {
+    const board = input.slice();
+    for (const i of loss) if (!power(board[i])) board[i] = null;
+    for (const i of gain) {
+      board[i] = pick(colors.filter(c => {
+        board[i] = c;
+        return !matches(board).length;
+      }));
+    }
+    if (!hint(board)) deal(board, false);
+    return board;
+  }
+
+  return { create, hint, play, forecast, wind };
 })();
 
 if (typeof module !== 'undefined') module.exports = Game;
@@ -583,7 +714,7 @@ const names = { 0: '粉兔', 1: '小鸡', 2: '青蛙', 3: '企鹅', 4: '紫熊',
   row: '横向火箭', col: '纵向火箭', burst: '星星糖', rainbow: '彩虹球' };
 const animals = ['rabbit', 'chick', 'frog', 'penguin', 'bear'];
 const maxMoves = 20;
-const intro = '交换相邻方块，三连消除，四连生成道具';
+const intro = '消到橙框就能守住格子，绿框会长出新格';
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 let level = 1, score, moves, target, board, cells;
 let selected = null, drag = null, busy = false;
@@ -674,6 +805,12 @@ function start() {
   update();
   $('message').textContent = intro;
   $('effects').replaceChildren();
+  drawBoard();
+  planWind();
+  animate($('board'), [{ transform: 'scale(.92)', opacity: .1 }, { transform: 'scale(1)', opacity: 1 }], 240);
+}
+
+function drawBoard() {
   $('board').innerHTML = terrain();
   cells = board.map((tile, i) => {
     if (tile === null) return null;
@@ -690,7 +827,6 @@ function start() {
     return cell;
   });
   paint(board);
-  animate($('board'), [{ transform: 'scale(.92)', opacity: .1 }, { transform: 'scale(1)', opacity: 1 }], 240);
 }
 
 function animate(element, frames, duration) {
@@ -761,6 +897,51 @@ async function resolve(wave, combo) {
   await Promise.all(falls);
 }
 
+let forecast, protectedCells;
+function planWind() {
+  forecast = moves >= 3 ? Game.forecast(board) : null;
+  protectedCells = new Set();
+  showWind();
+}
+
+function showWind() {
+  const markers = $('marks');
+  markers.replaceChildren();
+  $('count').textContent = forecast ? (3 - (maxMoves - moves) % 3) + ' 步后起风' : '风停了';
+  if (!forecast) return;
+  for (const i of [...forecast.risk, ...forecast.gain]) {
+    const marker = document.createElement('span');
+    const isNew = forecast.gain.includes(i), safe = protectedCells.has(i);
+    marker.className = isNew ? 'new' : safe ? 'safe' : 'risk';
+    marker.style.left = (i % 8) * 12.5 + '%';
+    marker.style.top = (i >> 3) * 12.5 + '%';
+    marker.innerHTML = '<b>' + (isNew ? '+' : safe ? '✓' : '!') + '</b>';
+    markers.append(marker);
+  }
+}
+
+async function blow() {
+  const { gain, risk } = forecast;
+  const loss = risk.filter(i => !protectedCells.has(i));
+  $('count').textContent = '起风啦';
+  $('marks').replaceChildren();
+  chime(440, 587, 784);
+  await Promise.all(loss.map(i => animate(cells[i], [
+    { transform: 'scale(1)' },
+    { transform: 'scale(1.08)', offset: .25 },
+    { transform: 'translate(55%,-65%) scale(.25) rotate(18deg)', opacity: 0 }
+  ], 320)));
+  board = Game.wind(board, gain, loss);
+  drawBoard();
+  $('message').textContent = `新增 ${gain.length} 格 · 守住 ${protectedCells.size} 格 · 吹走 ${loss.length} 格`;
+  await Promise.all(gain.map(i => animate(cells[i], [
+    { transform: 'translate(-50%,25%) scale(.15)', opacity: 0 },
+    { transform: 'scale(1.14)', opacity: 1, offset: .7 },
+    { transform: 'scale(1)' }
+  ], 360)));
+  planWind();
+}
+
 function unmark() {
   for (const cell of cells) cell?.classList.remove('chosen', 'hinted');
   selected = null;
@@ -769,7 +950,7 @@ function unmark() {
 async function play(a, b) {
   unmark();
   busy = true;
-  $('message').textContent = intro;
+  $('message').textContent = forecast ? intro : '最后两步，冲刺吧！';
   const result = Game.play(board, a, b);
   if (a !== b) {
     await Promise.all([a, b].map((i, k) => {
@@ -790,6 +971,13 @@ async function play(a, b) {
   paint(result.waves[0].before);
   for (const [i, wave] of result.waves.entries()) await resolve(wave, i + 1);
   board = result.board;
+  if (forecast) {
+    for (const i of forecast.risk) {
+      if (typeof board[i] === 'string' || result.waves.some(w => w.removed.includes(i))) protectedCells.add(i);
+    }
+    if (score < target && (maxMoves - moves) % 3 === 0) await blow();
+    else showWind();
+  }
   if (score >= target || moves === 0) {
     const win = score >= target;
     $('reward').className = 'piece ' + (win ? 'burst' : 'rabbit');
@@ -815,7 +1003,7 @@ function tap(i) {
   const deselect = selected === i;
   if (selected !== null || !cells[i].classList.contains('hinted')) {
     unmark();
-    $('message').textContent = intro;
+    $('message').textContent = forecast ? intro : '最后两步，冲刺吧！';
   }
   if (!deselect) {
     cells[i].classList.add('chosen');
