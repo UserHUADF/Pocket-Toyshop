@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 240 240">
+  <defs>
+    <radialGradient id="sky" cx=".55" cy=".67" r=".86">
+      <stop stop-color="#ffeda4"/><stop offset=".44" stop-color="#8adadf"/><stop offset="1" stop-color="#2564a2"/>
+    </radialGradient>
+    <linearGradient id="mist" x2=".1" y2="1">
+      <stop stop-color="#ffffea"/><stop offset=".5" stop-color="#ffecc7"/><stop offset="1" stop-color="#f0bb82"/>
+    </linearGradient>
+    <linearGradient id="cloud" x2=".1" y2="1">
+      <stop stop-color="#fff9dc"/><stop offset="1" stop-color="#99d6e3"/>
+    </linearGradient>
+    <linearGradient id="blade"><stop stop-color="#ca7235"/><stop offset=".4" stop-color="#ffe6a8"/><stop offset="1" stop-color="#d69248"/></linearGradient>
+    <path id="glint" d="M0 -13 Q1 -2 10 0 Q1 2 0 13 Q-1 2 -10 0 Q-1 -2 0 -13" fill="#fffee5"/>
+    <filter id="shadow" x="-.3" y="-.3" width="1.6" height="1.6">
+      <feDropShadow dx="-4" dy="7" stdDeviation="5" flood-color="#714224" flood-opacity=".4"/>
+    </filter>
+    <path id="prop" d="M-2 -9C-12 -32 -23 -64 0 -64C16 -64 7 -25 3 -9Z" fill="url(#blade)" stroke="#9d561e" stroke-width="2"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H240V240H0Z"/>
+  <path d="M-5 158 Q19 139 46 173 C64 150 91 163 94 175 Q135 138 180 171 Q186 143 214 145 Q222 125 245 126 V245 H-5Z" fill="url(#mist)" stroke="#fffbdd" stroke-width="5"/>
+  <path d="M-4 197 Q32 160 73 203 Q104 180 135 206 Q162 174 204 187 Q221 165 245 168 V245 H-4Z" fill="url(#cloud)" stroke="#fffde9" stroke-width="4"/>
+  <path d="M-35 212C22 205 76 115 23 123C-7 129 24 180 93 106" fill="none" stroke="#fffbe1" stroke-width="4" stroke-linecap="round" stroke-dasharray="6 9"/>
+  <use href="#glint" transform="translate(37 52) scale(1.15)"/>
+  <use href="#glint" transform="translate(58 35) scale(.55)"/>
+  <use href="#glint" transform="translate(195 168) scale(.9)"/>
+  <use href="#glint" transform="translate(208 152) scale(.46)"/>
+  <g transform="translate(128 117) rotate(-24) scale(.93) translate(-120 -120)" filter="url(#shadow)">
+    <svg width="240" height="240" viewBox="480 240 240 240">
+      <image width="720" height="720" href="toys.webp"/>
+    </svg>
+    <g transform="translate(188 129) rotate(22) scale(.5 1) rotate(12)">
+      <use href="#prop"/><use href="#prop" transform="rotate(180)"/>
+    </g>
+    <circle cx="188" cy="129" r="13" fill="#be681b" stroke="#87491a" stroke-width="1.5"/>
+    <circle cx="189" cy="127" r="11.8" fill="#f3a52b"/><ellipse cx="191" cy="122" rx="6" ry="4.3" fill="#ffdf79"/>
+  </g>
+</svg>

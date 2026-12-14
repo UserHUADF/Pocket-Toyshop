@@ -1,1 +1,15 @@
 .DS_Store
+node_modules
+dist
+dist-single
+*.local
+xcuserdata/
+apple/*.xcodeproj/project.xcworkspace/
+
+# Only unsigned release packages belong in downloads.
+*.ipa
+!downloads/*-unsigned.ipa
+*.mobileprovision
+*.p12
+*.p8
+*.xcarchive/
