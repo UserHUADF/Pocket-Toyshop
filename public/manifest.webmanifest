@@ -1,0 +1,14 @@
+{
+  "name": "口袋玩具铺 · Pocket Toyshop",
+  "short_name": "口袋玩具铺",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#081844",
+  "background_color": "#081844",
+  "icons": [
+    { "src": "./cloudpop-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "./cloudpop-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
