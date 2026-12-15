@@ -24,7 +24,7 @@ import {
   useHammerTool,
   useShuffleTool,
 } from './core/engine';
-import { BoardCanvas } from './render/boardCanvas';
+import { GameBoard } from './render/playScene';
 import { SpriteKey, getSpriteDataUrl, loadToys } from './render/sprites';
 import { sfx } from './audio/sfx';
 import { LEVELS, getLevelById } from './levels/levels';
@@ -71,7 +71,7 @@ class CloudPopApp {
 
   private currentLevel: LevelConfig = LEVELS[0];
   private state: BoardState | null = null;
-  private boardCanvas: BoardCanvas | null = null;
+  private boardCanvas: GameBoard | null = null;
   private selectedCell: Pos | null = null;
   private activeTool: TargetTool | null = null;
   private busy = false;
@@ -93,8 +93,7 @@ class CloudPopApp {
       this.view = 'stage';
       this.currentLevel = getLevelById(run.level.id);
       this.state = structuredClone(run);
-      this.statusTip = run.movesUsed || run.score ? '已恢复上次的棋盘。' :
-        this.currentLevel.tutorial?.text ?? this.currentLevel.subtitle ?? '';
+      this.statusTip = run.movesUsed || run.score ? '' : this.currentLevel.tutorial?.text ?? '';
     }
     this.render();
     if (this.state?.status === 'won') this.finishWin(this.state);
@@ -148,13 +147,12 @@ class CloudPopApp {
         </div>
         <div class="res-pill ${superClass}" title="${streakInfo.label}">
           <img src="${getSpriteDataUrl(streakInfo.superRainbow ? 'power:super_rainbow' : 'icon:streak')}" alt="连胜" />
-          <span>${streakInfo.superRainbow ? '超级彩虹' : `${this.profile.winStreak} 连胜`}</span>
+          <span>${streakInfo.superRainbow ? '超级球' : `${this.profile.winStreak} 连胜`}</span>
         </div>
       </div>
       <div class="top-actions">
         ${this.view === 'stage' ? `<button class="icon-circle" id="btn-back-isles" title="返回地图">${icon('M20 12H4M12 4L4 12 12 20')}</button>` : `
-        <button class="icon-circle" id="btn-map" title="全部关卡">${icon('M3 5L9 2 15 5 21 2V19L15 22 9 19 3 22Z M9 2V19 M15 5V22')}</button>
-        <button class="icon-circle" id="btn-editor" title="可视化关卡工坊">${icon('M3 21L4 16L17 3Q18 2 19 3L21 5Q22 6 21 7L8 20Z M14 6L18 10 M3 21H20')}</button>`}
+        <button class="icon-circle" id="btn-map" title="全部关卡">${icon('M3 5L9 2 15 5 21 2V19L15 22 9 19 3 22Z M9 2V19 M15 5V22')}</button>`}
         <button class="icon-circle" id="btn-guide" title="道具组合与玩法图鉴">${icon('M7 8a5 5 0 1 1 8 4q-3 1-3 3 M12 19v1')}</button>
         <button class="icon-circle" id="btn-sound" title="${this.profile.soundEnabled ? '关闭音效' : '开启音效'}">
           ${icon('M3 9H7L13 4V20L7 15H3Z ' + (this.profile.soundEnabled ? 'M16 8Q20 12 16 16M19 5Q25 12 19 19' : 'M17 9L22 15M22 9L17 15'))}
@@ -168,9 +166,6 @@ class CloudPopApp {
     });
     bar.querySelector('#btn-map')?.addEventListener('click', () => {
       if (!this.busy) this.openLevelMapModal();
-    });
-    bar.querySelector('#btn-editor')?.addEventListener('click', () => {
-      if (!this.busy) this.editor.open();
     });
     bar.querySelector('#btn-guide')?.addEventListener('click', () => {
       if (!this.busy) this.openGuideModal();
@@ -268,10 +263,7 @@ class CloudPopApp {
     this.activeTool = null;
     this.selectedCell = null;
     this.busy = false;
-    this.statusTip =
-      level.tutorial?.text ??
-      level.subtitle ??
-      '相邻两个道具直接互换即可触发超级组合大招！';
+    this.statusTip = level.tutorial?.text ?? '';
 
     this.saveRun();
     this.closeModal();
@@ -292,7 +284,7 @@ class CloudPopApp {
             <div class="level-ribbon ${ribCls}">${this.custom ? '工坊试玩' : `第 ${lvl.id} 关`}</div>
             <div class="moves-box ${this.state.movesLeft <= 5 ? 'low' : ''}" id="moves-box">
               <div>
-                <div class="moves-label">剩余步数</div>
+                <div class="moves-label"><span>剩余</span>步数</div>
                 <div class="score-label">得分 <b id="hud-score">${this.state.score}</b></div>
               </div>
               <button type="button" id="move-gift" hidden aria-label="领取额外两步">
@@ -302,7 +294,7 @@ class CloudPopApp {
             </div>
             <div class="goals-title">
               <span>本关目标</span>
-              <span id="hud-streak-tag">${this.state.superRainbowActive ? '⚡超级彩虹生效中' : ''}</span>
+              <span id="hud-streak-tag">${this.state.superRainbowActive ? '⚡超级球生效中' : ''}</span>
             </div>
             <div class="goals-grid" id="hud-goals"></div>
           </section>
@@ -310,23 +302,26 @@ class CloudPopApp {
           <div class="stage-banner" id="hud-banner"></div>
 
           <div class="stage-quick-btns">
-            <button class="ts-btn amber" id="btn-hint">提示</button>
-            <button class="ts-btn sky" id="btn-retry">重开</button>
+            <button class="ts-btn amber" id="btn-hint" aria-label="提示">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17c0-3-4-4-4-9a7 7 0 0 1 14 0c0 5-4 6-4 9ZM10 21h4M12 17v-6L9 8m3 3 3-3"/></svg>
+              <span>提示</span>
+            </button>
+            <button class="ts-btn sky" id="btn-retry" aria-label="重开">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8.5 8.5 0 1 1 .6 7.5M4 3v6h6"/></svg>
+              <span>重开</span>
+            </button>
           </div>
         </aside>
 
         <section class="board-column">
-          <div class="canvas-frame">
-            <canvas id="game-canvas"></canvas>
-          </div>
+          <div class="canvas-frame"></div>
           <div class="tools-dock" id="tools-dock"></div>
         </section>
       </div>
     `;
 
-    const canvas = host.querySelector('#game-canvas') as HTMLCanvasElement;
     this.destroyBoard();
-    this.boardCanvas = new BoardCanvas(canvas, {
+    this.boardCanvas = new GameBoard(host.querySelector<HTMLElement>('.canvas-frame')!, {
       onSwapAttempt: (a, b) => this.handleSwap(a, b),
       onTapCell: pos => this.handleTap(pos),
       onGoalVisualProgress: (goalKey, amount, clientX, clientY) => {
@@ -343,7 +338,7 @@ class CloudPopApp {
     if (lvl.tutorial?.arrow && !this.state.movesUsed && !this.state.score) {
       const hint = stageHint(this.state);
       if (hint?.reason === 'tutorial') this.boardCanvas.setHint(lvl.tutorial.arrow);
-      else this.statusTip = lvl.subtitle ?? '';
+      else this.statusTip = '';
     }
 
     this.updateStageHud();
@@ -354,7 +349,7 @@ class CloudPopApp {
       sfx.ticket();
       const ticket = host.querySelector<HTMLImageElement>('#move-gift img')!;
       const start = ticket.getBoundingClientRect();
-      this.statusTip = '领取成功，剩余步数 +2。';
+      this.statusTip = '';
       this.updateStageHud();
       const moves = host.querySelector('#hud-moves')!;
       const end = moves.getBoundingClientRect();
@@ -387,7 +382,7 @@ class CloudPopApp {
         this.boardCanvas.setHint([hint.a, hint.b]);
         const tap = hint.a.r === hint.b.r && hint.a.c === hint.b.c;
         this.statusTip = {
-          tutorial: this.state.level.tutorial?.text ?? '',
+          tutorial: this.currentLevel.tutorial?.text ?? '',
           combo: '沿箭头滑动，触发组合效果。',
           power_create: '沿箭头滑动，合成新道具。',
           power_tap: tap ? '轻点发光的道具。' : '沿箭头滑动，在换位后触发道具。',
@@ -440,9 +435,8 @@ class CloudPopApp {
           : this.activeTool
             ? `点选一格清除整${this.activeTool === 'row' ? '行' : '列'}，不消耗步数。`
             : this.statusTip;
-      const text = document.createElement('span');
-      text.textContent = tip;
-      banner.replaceChildren(text);
+      banner.classList.toggle('idle', !tip);
+      banner.textContent = tip || this.currentLevel.subtitle || '四连可合成火箭，五连可合成迪斯科球。';
     }
 
     // 渲染底部局内工具栏
@@ -459,7 +453,8 @@ class CloudPopApp {
           const cnt = this.profile.tools[t.id];
           const isSel = this.activeTool === t.id;
           return `
-            <button class="tool-slot ${isSel ? 'selected' : ''}" data-tool="${t.id}" title="${t.desc}">
+            <button class="tool-slot ${isSel ? 'selected' : ''}" data-tool="${t.id}" title="${t.desc}"
+              aria-label="${t.desc}${this.custom ? '' : cnt ? `，剩余 ${cnt} 个` : `，花费 ${TOOL_PRICES[t.id]} 金币`}">
               <img src="${getSpriteDataUrl(t.sprite)}" alt="${t.name}" />
               <span class="tool-name">${t.name}</span>
               <span class="tool-count ${!this.custom && cnt === 0 ? 'buy' : ''}">
@@ -681,11 +676,9 @@ class CloudPopApp {
       const pending = this.state.goals.filter(g => g.current < g.target);
       this.statusTip = pending.length === 1
         ? `${goalLabel(pending[0])}还差 ${pending[0].target - pending[0].current} ${pending[0].type === 'carpet' ? '格' : '个'}。`
-        : `还剩 ${this.state.movesLeft} 步，优先完成上方目标。`;
-    } else if (res.events.some(e => e.type === 'combo_merge')) {
-      this.statusTip = '组合成功！相邻的道具可以互换触发。';
+        : `还剩 ${this.state.movesLeft} 步，优先完成目标。`;
     } else {
-      this.statusTip = this.currentLevel.subtitle ?? '四连可合成火箭，五连可合成彩虹球。';
+      this.statusTip = '';
     }
 
     const settled = await this.boardCanvas.playTimeline(res.events, this.state, undefined, tool);
@@ -733,7 +726,7 @@ class CloudPopApp {
     this.modalEl.innerHTML = '';
   }
 
-  private openPreLevelModal(level: LevelConfig): void {
+  private openPreLevelModal(level: LevelConfig, prepared?: Promise<BoardState | null>): void {
     this.selectedPreBoosters.clear();
     const restarting = this.view === 'stage' && this.state?.status === 'playing' && this.state.movesUsed > 0;
     const streakCount = restarting ? 0 : this.profile.winStreak;
@@ -744,10 +737,10 @@ class CloudPopApp {
         sum + (this.profile.preBoosters[id] ? 0 : PRE_BOOSTER_PRICES[id]), 0);
       const preOpts: Array<{ id: PreBoosterType; name: string; sprite: SpriteKey }> = [
         { id: 'rocket', name: '开局火箭', sprite: 'power:rocket_h' },
-        { id: 'bomb', name: '星星盒', sprite: 'power:bomb' },
+        { id: 'bomb', name: '炸弹', sprite: 'power:bomb' },
         {
           id: 'rainbow',
-          name: streak.superRainbow ? '超级彩虹' : '开局彩虹',
+          name: streak.superRainbow ? '超级球' : '迪斯科球',
           sprite: streak.superRainbow ? 'power:super_rainbow' : 'power:rainbow',
         },
       ];
@@ -838,7 +831,10 @@ class CloudPopApp {
         const card = start.closest<HTMLElement>('.modal-card')!;
         card.inert = true;
         start.textContent = '正在摆放木片…';
-        const state = await prepareStage(level, [...boosters, ...streak.freeBoosters], streak.superRainbow);
+        const state = await (!boosters.length && prepared
+          ? prepared
+          : prepareStage(level, [...boosters, ...streak.freeBoosters], streak.superRainbow));
+        prepared = undefined;
         card.inert = false;
         if (!state) {
           start.textContent = '换个棋盘重试';
@@ -896,7 +892,7 @@ class CloudPopApp {
             ${rewards.gainedStars ? `<span><img src="${getSpriteDataUrl('icon:star')}" alt="新增星光" />+${rewards.gainedStars}</span>` : ''}
             <span><img src="${getSpriteDataUrl('icon:streak')}" alt="" />${this.profile.winStreak} 连胜</span>
           </div>
-          ${this.profile.winStreak >= 5 ? `<p class="next-bonus"><img src="${getSpriteDataUrl('power:super_rainbow')}" alt="" />下一关赠送超级彩虹球</p>` : ''}
+          ${this.profile.winStreak >= 5 ? `<p class="next-bonus"><img src="${getSpriteDataUrl('power:super_rainbow')}" alt="" />下一关赠送超级迪斯科球</p>` : ''}
           <div class="result-actions">
             <button id="m-home">返回地图</button>
             <button class="result-primary" id="m-next">下一关</button>
@@ -905,13 +901,21 @@ class CloudPopApp {
       </section>
     `);
 
+    // 结算页先绘制，再用已结算的连胜奖励预演下一关。只给这次直接前进复用。
+    const next = getLevelById(levelId + 1);
+    const streak = getStreakBonus(this.profile.winStreak);
+    const prepared = new Promise<BoardState | null>(resolve => {
+      const run = () => resolve(prepareStage(next, streak.freeBoosters, streak.superRainbow));
+      if (window.requestIdleCallback) window.requestIdleCallback(run, { timeout: 100 });
+      else window.setTimeout(run, 32);
+    });
     this.modalEl.querySelector('#m-home')?.addEventListener('click', () => {
       this.closeModal();
       this.view = 'isles';
       this.render();
     });
     this.modalEl.querySelector('#m-next')?.addEventListener('click', () => {
-      this.openPreLevelModal(getLevelById(levelId + 1));
+      this.openPreLevelModal(next, prepared);
     });
   }
 
@@ -1080,19 +1084,19 @@ class CloudPopApp {
         </div>
         <div class="guide-item">
           <img src="${getSpriteDataUrl('power:copter')}" alt="" />
-          <div><b>2×2 田字 → 小飞机</b><br/>每架只命中一个落点，沿途无伤害。两架交换可派出三架。</div>
+          <div><b>2×2 田字 → 回旋镖</b><br/>自动寻找目标，只命中落点，沿途木片不受影响。两枚交换可投出三枚。</div>
         </div>
         <div class="guide-item">
           <img src="${getSpriteDataUrl('power:bomb')}" alt="" />
-          <div><b>T / L 形 → 星星盒</b><br/>星星向外散开，清除周围 5×5 的区域。与火箭交换可清除三行三列。</div>
+          <div><b>T / L 形 → 炸弹</b><br/>引爆后清除周围 5×5 的区域。与火箭交换可清除三行三列。</div>
         </div>
         <div class="guide-item">
           <img src="${getSpriteDataUrl('power:rainbow')}" alt="" />
-          <div><b>直线 5 连 → 彩虹球</b><br/>单点消一种颜色，与木片交换指定颜色。两颗彩虹球互换，一次清全盘。</div>
+          <div><b>直线 5 连 → 迪斯科球</b><br/>旋转发射激光，只扫一种颜色。与木片交换可指定颜色，两球互换清全盘。</div>
         </div>
         <div class="guide-item">
           <img src="${getSpriteDataUrl('power:super_rainbow')}" alt="" />
-          <div><b>彩虹球与道具组合</b><br/>最多生成 ${RAINBOW_COMBO_LIMITS.rocket} 枚火箭、${RAINBOW_COMBO_LIMITS.bomb} 个星星盒或 ${RAINBOW_COMBO_LIMITS.copter} 架飞机，同时出发。5 连胜解锁超级球，上限各加 1。</div>
+          <div><b>迪斯科球与道具组合</b><br/>最多生成 ${RAINBOW_COMBO_LIMITS.rocket} 枚火箭、${RAINBOW_COMBO_LIMITS.bomb} 枚炸弹或 ${RAINBOW_COMBO_LIMITS.copter} 枚回旋镖，同时发动。5 连胜解锁超级球，上限各加 1。</div>
         </div>
         <div class="guide-item">
           <img src="${getSpriteDataUrl('carpet')}" alt="" />

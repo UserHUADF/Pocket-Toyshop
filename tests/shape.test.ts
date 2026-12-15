@@ -1,19 +1,50 @@
 import { verifiedSeeds } from '../src/levels/playable';
 import { describe, expect, it, vi } from 'vitest';
+import { hasWallBetween } from '../src/core/board';
 import { initLevel, performSwap, performTapPower } from '../src/core/engine';
 import { resolveGravity } from '../src/core/gravity';
 import { findBestHint, findMatches } from '../src/core/matcher';
 import type { LevelConfig } from '../src/core/types';
-import { LEVELS } from '../src/levels/levels';
+import { getLevelById, LEVELS } from '../src/levels/levels';
 import { shapeLevel } from '../src/levels/shape';
 import { loadProfile } from '../src/meta/store';
 
 describe('内置关卡随机轮廓', () => {
+  it('第一关控制在 41 格以内，有多种轮廓和纵向凹口', () => {
+    const boards = Array.from({ length: 24 }, (_, seed) => shapeLevel(LEVELS[0], seed).layout);
+    expect(boards.every(layout => layout.join('').replaceAll('#', '').length <= 41)).toBe(true);
+    expect(boards.some(layout => layout.some(row => /\.#+\./.test(row)))).toBe(true);
+    expect(new Set(boards.map(layout => layout.join('/'))).size).toBeGreaterThanOrEqual(16);
+  });
+
   it('第 11 关右侧栅栏外只有两列，最右列不能被截成只能凑田字的两格', () => {
     for (let seed = 0; seed < 16; seed++) {
       const level = shapeLevel(LEVELS[10], seed);
       const outer = level.layout.slice(2, 6).map(row => row.at(-1)).join('');
       expect(outer).not.toBe('#..#');
+    }
+  });
+
+  it('栅栏能挡住直接换位，狭窄处也有绕行通路', () => {
+    const levels = [...LEVELS, getLevelById(21), getLevelById(24), getLevelById(27)];
+    expect(LEVELS[4].walls).toHaveLength(2);
+    for (const level of levels.filter(l => l.walls?.length)) {
+      for (let seed = 0; seed < 24; seed++) {
+        const state = initLevel(shapeLevel(level, seed), { seed });
+        const tiles = state.grid.flat().filter(cell => cell.active);
+        const reached = new Set([tiles[0]]);
+        for (const cell of reached) {
+          for (const [dr, dc] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+            const next = state.grid[cell.r + dr]?.[cell.c + dc];
+            if (next?.active && !hasWallBetween(state, cell, next)) reached.add(next);
+          }
+        }
+        expect(reached.size, '第 ' + level.id + ' 关').toBe(tiles.length);
+        const { r, c } = level.walls![0];
+        expect(hasWallBetween(state, { r, c }, { r, c: c + 1 })).toBe(true);
+        expect(performSwap(state, { r, c }, { r, c: c + 1 }).valid).toBe(false);
+        expect(state.movesUsed).toBe(0);
+      }
     }
   });
 

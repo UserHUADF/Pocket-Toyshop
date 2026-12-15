@@ -56,7 +56,7 @@ describe('随机加步道具', () => {
   });
 
   it('同一步产生两波消除只判定一次，第二次机会留到下次有效操作', () => {
-    const state = initLevel({ ...LEVELS[0], goals: level.goals }, { seed: 84 });
+    const state = initLevel({ ...LEVELS[0], goals: level.goals }, { seed: 115 });
     const first = performSwap(state, ...LEVELS[0].tutorial!.arrow!);
     expect(first.events.filter(event => event.type === 'damage')).toHaveLength(2);
     expect(state.moveGiftReady).toBe(false);

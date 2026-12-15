@@ -47,9 +47,9 @@ const BRUSHES: Array<{ id: BrushType; label: string; icon?: string; color?: stri
   { id: 'drop_milk', label: '星光瓶', icon: 'drop:milk' },
   { id: 'drop_acorn', label: '金橡果', icon: 'drop:acorn' },
   { id: 'power_rocket', label: '预置火箭', icon: 'power:rocket_h' },
-  { id: 'power_bomb', label: '预置星星盒', icon: 'power:bomb' },
-  { id: 'power_copter', label: '预置飞机', icon: 'power:copter' },
-  { id: 'power_rainbow', label: '预置彩虹球', icon: 'power:rainbow' },
+  { id: 'power_bomb', label: '预置炸弹', icon: 'power:bomb' },
+  { id: 'power_copter', label: '预置回旋镖', icon: 'power:copter' },
+  { id: 'power_rainbow', label: '预置迪斯科球', icon: 'power:rainbow' },
   { id: 'erase', label: '清空物体', color: '#e5534b' },
 ];
 

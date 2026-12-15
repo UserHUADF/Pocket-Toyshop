@@ -208,7 +208,7 @@ describe('梦想城镇四层三消核心引擎', () => {
   });
 
   it.each([
-    ['rocket_h', 5], ['rocket_v', 5], ['bomb', 3], ['copter', 7],
+    ['rocket_h', 6], ['rocket_v', 6], ['bomb', 4], ['copter', 9],
   ] as const)('彩虹球与 %s 组合最多转化 %i 个，超级球只多一个', (partner, limit) => {
     for (const ball of ['rainbow', 'super_rainbow'] as const) {
       const state = rainbowBoard(ball, partner);
@@ -238,6 +238,25 @@ describe('梦想城镇四层三消核心引擎', () => {
     expect(waves[0].affected).toHaveLength(49);
     expect(events.some(e => e.type === 'rainbow_zap')).toBe(false);
     expect(events.find(e => e.type === 'damage')?.hits).toHaveLength(47);
+  });
+
+  it('连消补棋只压低新木片送出的匹配，保留旧木片自然落成的三连', () => {
+    for (let seed = 1; seed <= 12; seed++) {
+      const state = initLevel(baseLevel({ presetPieces: cleanGrid() }), { seed });
+      for (const cell of state.grid.flat()) if (cell.r < 4) cell.piece = null;
+      for (let c = 0; c < 3; c++) {
+        const piece = state.grid[c === 1 ? 5 : 6][c].piece!;
+        if (piece.kind === 'animal') piece.color = 0;
+      }
+      state.grid[6][1].piece = null;
+      const { fallMoves } = resolveGravity(state, 2);
+      const spawned = new Set(fallMoves.filter(m => m.spawned).map(m => m.pieceId));
+      const matches = findMatches(state);
+      expect(matches.some(g => g.color === 0 && g.cells.length === 3)).toBe(true);
+      for (const { cells } of matches) {
+        expect(cells.every(({ r, c }) => !spawned.has(state.grid[r][c].piece!.id))).toBe(true);
+      }
+    }
   });
 
   it('小飞机优先打击挡住掉落收集物的障碍', () => {
@@ -411,6 +430,28 @@ describe('梦想城镇四层三消核心引擎', () => {
 });
 
 describe('回合结束时的棋盘状态', () => {
+  it.each([
+    [3, 0, 'won'], [6, 5, 'won'], [0, 0, 'lost'],
+  ] as const)('最后一步先结算横、竖火箭连锁，再按木箱 (%i, %i) 是否被击中判定 %s', (r, c, status) => {
+    const state = initLevel(baseLevel({
+      moves: 1,
+      crates: [{ r, c, hp: 1 }],
+      goals: [{ type: 'crate', target: 0 }],
+      presetPieces: [
+        ...cleanGrid(),
+        { r: 3, c: 3, kind: 'power', power: 'rocket_h' },
+        { r: 3, c: 5, kind: 'power', power: 'rocket_v' },
+      ],
+    }), { seed: 42 });
+    const turn = performTapPower(state, { r: 3, c: 3 });
+    expect(turn.events.filter(e => e.type === 'rocket_fire').map(e => e.origin))
+      .toEqual([{ r: 3, c: 3 }, { r: 3, c: 5 }]);
+    const hits = turn.events.flatMap(e => e.type === 'damage' ? e.hits.map(h => h.pos) : []);
+    expect(hits).toContainEqual({ r: 6, c: 5 });
+    expect(state).toMatchObject({ movesLeft: 0, status });
+    expect(turn.status).toBe(status);
+  });
+
   it('单道具换位炸掉同一步形成的三连后仍会补满空格', () => {
     const state = initLevel(baseLevel({
       presetPieces: [

@@ -175,7 +175,7 @@ function settleCascades(
     }
 
     // 4. 重力下落与斜向滑落
-    const { fallMoves, dropEvents } = resolveGravity(state);
+    const { fallMoves, dropEvents } = resolveGravity(state, combo);
     if (fallMoves.length > 0) events.push({ type: 'fall', moves: fallMoves });
     events.push(...dropEvents);
   }

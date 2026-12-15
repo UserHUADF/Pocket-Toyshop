@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>口袋玩具铺 · 飞行图集</title>
+<style>body{background:#27354a;color:white;font:16px system-ui}a{color:#ffce75}canvas{display:block;width:min(100%,1920px)}</style>
+<p id="status">正在渲染回旋镖和火箭…</p>
+<script type="module">
+  import { bake } from './atlas.mjs';
+  const atlas = bake();
+  document.body.append(atlas);
+  const link = document.createElement('a');
+  link.href = atlas.toDataURL('image/webp', .947);
+  link.download = 'flight.webp';
+  link.textContent = '下载 flight.webp';
+  document.querySelector('#status').replaceChildren(link);
+</script>
+</html>

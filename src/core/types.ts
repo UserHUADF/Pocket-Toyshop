@@ -27,10 +27,10 @@ export type PowerType =
 export const POWER_NAMES: Record<PowerType, string> = {
   rocket_h: '横向火箭',
   rocket_v: '纵向火箭',
-  copter: '小飞机',
-  bomb: '星星盒',
-  rainbow: '彩虹球',
-  super_rainbow: '超级彩虹球',
+  copter: '回旋镖',
+  bomb: '炸弹',
+  rainbow: '迪斯科球',
+  super_rainbow: '超级迪斯科球',
 };
 
 export type DropType = 'milk' | 'acorn';

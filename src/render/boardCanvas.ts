@@ -8,11 +8,15 @@ import {
   Pos,
 } from '../core/types';
 import { canPieceMove, cloneGrid, hasWallBetween } from '../core/board';
-import { SpriteKey, getSprite, drawPlane, tileColor } from './sprites';
+import { SpriteKey, tileColor } from './sprites';
+import type { PlayScene } from './playScene';
+import type { EffectKey } from './effects';
 import { drawBoardTerrain, drawDropArrows, traceBoardLoops } from './terrain';
 import { drawToolEffect, ToolEffect } from './toolEffects';
 import { drawRainbow, drawRainbowShine, RainbowEffect, waveTiming } from './rainbowEffects';
 import { sfx } from '../audio/sfx';
+
+const swipeDistance = .26; // 普通拖动所需的格数
 
 interface VisualPiece {
   id: number;
@@ -41,7 +45,7 @@ interface Particle {
   maxLife: number;
   rot: number;
   vrot: number;
-  shape: 'circle' | 'chip' | 'star' | 'wood' | 'ice';
+  shape: 'circle' | 'chip' | 'star' | 'wood' | 'ice' | 'impact';
 }
 
 interface BeamEffect {
@@ -52,7 +56,6 @@ interface BeamEffect {
   reach: number;
   t: number;
   duration: number;
-  color: string;
 }
 
 interface ShockwaveEffect {
@@ -63,7 +66,7 @@ interface ShockwaveEffect {
   duration: number;
 }
 
-interface FlyingPlane {
+interface FlyingBoomerang {
   fromX: number;
   fromY: number;
   ctrlX: number;
@@ -71,6 +74,7 @@ interface FlyingPlane {
   toX: number;
   toY: number;
   payloadPower?: 'rocket_h' | 'rocket_v' | 'bomb';
+  volley: boolean;
   t: number;
   duration: number;
 }
@@ -119,7 +123,7 @@ function pieceSpriteKey(piece: Piece): SpriteKey {
   return `drop:${piece.dropType}`;
 }
 
-// 只占用动画实际会改动的格子。飞机掠过的棋子可以照常滑动。
+// 只占用动画实际会改动的格子。回旋镖掠过的棋子可以照常滑动。
 function touchedCells(ev: GameEvent, grid: Cell[][]): Pos[] {
   switch (ev.type) {
     case 'swap': return [ev.a, ev.b];
@@ -141,7 +145,6 @@ function touchedCells(ev: GameEvent, grid: Cell[][]): Pos[] {
 
 export class BoardCanvas {
   private canvas: HTMLCanvasElement;
-  private ctx: CanvasRenderingContext2D;
   private cb: BoardCanvasCallbacks;
 
   private state: BoardState | null = null;
@@ -150,8 +153,8 @@ export class BoardCanvas {
   private laying = new Map<Cell, number>();
   private visGrid: Cell[][] = [];
   private visPieces = new Map<number, VisualPiece>();
-  private terrainLayer = document.createElement('canvas');
   private terrainKey = '';
+  private terrainClip?: Path2D;
 
   private width = 600;
   private height = 600;
@@ -165,11 +168,11 @@ export class BoardCanvas {
   private hoverPos: Pos | null = null;
   private activeTool: TargetTool | null = null;
   private dragStart: {
-    pos: Pos; x: number; y: number; pointerId: number; moved: boolean; leftHome: boolean; target: Pos | null;
+    pos: Pos; x: number; y: number; pointerId: number; time: number; peak: number; target: Pos | null;
   } | null = null;
   private dragMotion = new Map<VisualPiece, Pos>();
   private busy = false;
-  private playing = new Map<Set<Cell>, Promise<void>>();
+  private playing = new Map<Map<Cell, number>, Promise<void>>();
   private collections = new Set<Promise<void>>();
 
   private tweens: ActiveTween[] = [];
@@ -177,33 +180,28 @@ export class BoardCanvas {
   private beams: BeamEffect[] = [];
   private waves: ShockwaveEffect[] = [];
   private rainbows = new Set<RainbowEffect>();
-  private planes: FlyingPlane[] = [];
+  private boomerangs: FlyingBoomerang[] = [];
   private texts: FloatingText[] = [];
   private toolEffect: ToolEffect | null = null;
   private shakeTimer = 0;
   private shakeIntensity = 0;
 
-  private rafId = 0;
-  private lastTime = 0;
   private totalTime = 0;
   private resizeObserver: ResizeObserver;
+  private pointers = new AbortController();
 
   constructor(canvas: HTMLCanvasElement, callbacks: BoardCanvasCallbacks) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d')!;
     this.cb = callbacks;
 
     this.bindPointerEvents();
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas.parentElement ?? canvas);
     this.resize();
-
-    this.lastTime = performance.now();
-    this.loop(this.lastTime);
   }
 
   public destroy(): void {
-    cancelAnimationFrame(this.rafId);
+    this.pointers.abort();
     this.resizeObserver.disconnect();
   }
 
@@ -285,8 +283,6 @@ export class BoardCanvas {
     this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     this.width = rect.width;
     this.height = rect.height;
-    this.canvas.width = Math.round(this.width * this.dpr);
-    this.canvas.height = Math.round(this.height * this.dpr);
     this.computeLayout();
   }
 
@@ -350,13 +346,17 @@ export class BoardCanvas {
   }
 
   private bindPointerEvents(): void {
+    const options = { signal: this.pointers.signal };
     this.canvas.addEventListener('pointerdown', e => {
       if (this.dragStart || !this.state || !e.isPrimary || e.button !== 0) return;
       const pos = this.clientToCell(e.clientX, e.clientY);
       if (!pos || (this.busy && !this.canSlide(pos))) return;
       this.hinted = null;
       this.hoverPos = pos;
-      this.dragStart = { pos, x: e.clientX, y: e.clientY, pointerId: e.pointerId, moved: false, leftHome: false, target: null };
+      this.dragStart = {
+        pos, x: e.clientX, y: e.clientY, pointerId: e.pointerId, time: e.timeStamp,
+        peak: 0, target: null,
+      };
       // 抓起的棋子最后绘制，滑动交错时不会被邻格遮住。
       const piece = this.visGrid[pos.r][pos.c].piece;
       const vp = piece && this.visPieces.get(piece.id);
@@ -365,7 +365,7 @@ export class BoardCanvas {
         this.visPieces.set(vp.id, vp);
       }
       this.canvas.setPointerCapture(e.pointerId);
-    });
+    }, options);
 
     // 拖动仅改变镜像棋子的位置，松开时再向引擎提交一次。
     const handleDrag = (e: PointerEvent, released: boolean) => {
@@ -373,28 +373,31 @@ export class BoardCanvas {
       if (!start || start.pointerId !== e.pointerId || !this.state) return;
       const dx = e.clientX - start.x;
       const dy = e.clientY - start.y;
-      const amount = Math.max(Math.abs(dx), Math.abs(dy)) / this.cellSize;
+      const distance = Math.max(Math.abs(dx), Math.abs(dy));
+      const amount = distance / this.cellSize;
       const { r, c } = start.pos;
-      // 以按下点为准，贴着格边轻触时即使跨线也仍是点选。
-      const swiping = amount >= .26;
+      // 快划可能只有按下和松开两个事件，方向明确时允许较短的位移。
+      const flick = released && e.timeStamp - start.time <= 150 &&
+        distance >= 6 && Math.min(Math.abs(dx), Math.abs(dy)) <= distance * .65;
+      start.peak = Math.max(start.peak, amount);
+      const moved = start.peak >= swipeDistance;
+      const swiping = flick || (amount >= .16 && moved);
       const atHome = this.hoverPos?.r === r && this.hoverPos.c === c;
-      if (swiping) {
-        start.moved = true;
-        if (!atHome) start.leftHome = true;
-      }
-      if (released && (!swiping || (start.leftHome && atHome))) {
+      // 松手时回抖几像素仍算，明显拉回原格才撤销。
+      const returned = atHome && start.peak - amount > .14;
+      if (released && (!swiping || returned)) {
         this.cancelDrag();
-        if (!start.moved && (!this.busy || this.canSlide(start.pos))) this.cb.onTapCell(start.pos);
+        if (!moved && (!this.busy || this.canSlide(start.pos))) this.cb.onTapCell(start.pos);
         return;
       }
-      if (amount < .06) {
+      if (!flick && amount < .06) {
         if (start.target) this.previewPair(start.pos, start.target, 0);
         start.target = null;
         return;
       }
       // 手指在对角线附近轻微晃动时，沿用上次方向，避免反复切换邻格。
       const alongX = Math.abs(dx) - Math.abs(dy);
-      const horizontal = start.target && amount > 0.12 && Math.abs(alongX) < this.cellSize * 0.12
+      const horizontal = !flick && start.target && amount > 0.12 && Math.abs(alongX) < this.cellSize * 0.12
         ? start.target.r === r : alongX > 0;
       const target = horizontal
         ? { r, c: c + Math.sign(dx) }
@@ -411,8 +414,8 @@ export class BoardCanvas {
       }
       if (!released) {
         start.target = target;
-        const distance = Math.abs(target.r === r ? dx : dy) / this.cellSize;
-        this.previewPair(start.pos, target, Math.min(1, distance));
+        const along = Math.abs(target.r === r ? dx : dy) / this.cellSize;
+        this.previewPair(start.pos, target, Math.min(1, along));
         return;
       }
       this.cancelDrag();
@@ -422,19 +425,19 @@ export class BoardCanvas {
     this.canvas.addEventListener('pointermove', e => {
       this.hoverPos = this.clientToCell(e.clientX, e.clientY);
       handleDrag(e, false);
-    });
+    }, options);
     this.canvas.addEventListener('pointerup', e => {
       this.hoverPos = this.clientToCell(e.clientX, e.clientY);
       handleDrag(e, true);
-    });
+    }, options);
     const cancel = (e: PointerEvent) => {
       if (this.dragStart?.pointerId === e.pointerId) this.cancelDrag();
     };
-    this.canvas.addEventListener('pointercancel', cancel);
-    this.canvas.addEventListener('lostpointercapture', cancel);
+    this.canvas.addEventListener('pointercancel', cancel, options);
+    this.canvas.addEventListener('lostpointercapture', cancel, options);
     this.canvas.addEventListener('pointerleave', () => {
       this.hoverPos = null;
-    });
+    }, options);
   }
 
   private addTween(durationMs: number, onUpdate: (u: number) => void): Promise<void> {
@@ -467,21 +470,32 @@ export class BoardCanvas {
     speed = 180,
   ): void {
     const pt = this.cellCenter(r, c);
+    // 优先保留每个命中点的爆闪，让后续波次也有碎屑预算。
+    if (shape !== 'impact') {
+      const load = this.particles.length;
+      count = load > 185 ? 0 : load > 105 ? Math.ceil(count * .35) : load > 55 ? Math.ceil(count * .65) : count;
+    }
     const solid = shape === 'wood' || shape === 'chip' || shape === 'ice';
+    const offset = Math.random() * Math.PI * 2;
     for (let i = 0; i < count; i++) {
-      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.7;
+      const ang = offset + (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.7;
       const spd = speed * (0.45 + Math.random() * 0.85);
+      if (shape === 'impact') {
+        this.particles.push({ ...pt, vx: 0, vy: 0, gravity: 0, size: this.cellSize * speed,
+          color, alpha: 1, life: 0, maxLife: .245, rot: ang, vrot: 0, shape });
+        continue;
+      }
       this.particles.push({
         x: pt.x + (Math.random() - 0.5) * this.cellSize * 0.35,
         y: pt.y + (Math.random() - 0.5) * this.cellSize * 0.35,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd - this.cellSize * (solid ? 1.7 : .9),
         gravity: this.cellSize * (solid ? 14 : 6),
-        size: this.cellSize * (shape === 'wood' ? 0.16 : 0.13) * (0.7 + Math.random() * 0.6),
+        size: this.cellSize * (shape === 'star' ? .145 : .115) * (0.7 + Math.random() * 0.6),
         color,
         alpha: 1,
         life: 0,
-        maxLife: (solid ? .36 : .28) + Math.random() * .16,
+        maxLife: (solid ? .33 : .26) + Math.random() * .13,
         rot: Math.random() * Math.PI * 2,
         vrot: (Math.random() - 0.5) * 11,
         shape,
@@ -496,7 +510,7 @@ export class BoardCanvas {
     color = '#fff459',
     stroke = '#a64300',
     sizeRatio = 0.44,
-    duration = 0.78,
+    duration = 0.53,
   ): void {
     const pt = this.cellCenter(r, c);
     this.texts.push({
@@ -541,27 +555,35 @@ export class BoardCanvas {
     await this.wait(175);
   }
 
-  private async launchPlanes(ev: Extract<GameEvent, { type: 'copter_launch' }>, duration: number, laneOffset = 0): Promise<void> {
+  private async launchBoomerangs(ev: Extract<GameEvent, { type: 'copter_launch' }>, duration: number, volley = false): Promise<void> {
     const originCell = this.visGrid[ev.origin.r]?.[ev.origin.c];
     if (originCell?.piece?.kind === 'power') {
       this.visPieces.delete(originCell.piece.id);
       originCell.piece = null;
     }
     const start = this.cellCenter(ev.origin.r, ev.origin.c);
-    const flights: FlyingPlane[] = ev.flights.map((f, i) => {
+    const flights: FlyingBoomerang[] = ev.flights.map((f, i) => {
       const target = this.cellCenter(f.to.r, f.to.c);
-      const lane = i - (ev.flights.length - 1) / 2 + laneOffset;
+      const lane = i - (ev.flights.length - 1) / 2;
       const high = Math.min(start.y, target.y);
       const arc = high < this.cellSize * 1.6 ? 1.35 : -1.65;
+      // 纵向短航线向棋盘内侧绕行，避免在目标上方急停掉头。
+      const vertical = Math.abs(target.y - start.y) > Math.abs(target.x - start.x);
+      const midX = (start.x + target.x) / 2;
+      const midY = (start.y + target.y) / 2;
+      let bend = vertical ? (midX > this.width / 2 ? -1 : 1) * 1.12 + lane * .65 : lane * 1.6;
+      let ctrlY = vertical ? midY : high + this.cellSize * (arc + .55 * lane);
+      // 彩虹编队从各自所在的半边绕行，减少相邻回旋镖在棋盘中央的交叠。
+      if (volley && vertical && start.x !== target.x) bend = start.x < this.width / 2 ? -1.55 : 1.55;
+      if (volley && !vertical) ctrlY = midY + this.cellSize * (start.y < this.height / 2 ? -1.45 : 1.45);
       return {
         fromX: start.x, fromY: start.y, toX: target.x, toY: target.y,
-        ctrlX: Math.max(this.cellSize / 2, Math.min(this.width - this.cellSize / 2,
-          (start.x + target.x) / 2 + lane * this.cellSize * 1.6)),
-        ctrlY: high + this.cellSize * (arc + .55 * lane),
-        payloadPower: f.payloadPower, t: 0, duration: duration + i * .105,
+        ctrlX: Math.max(this.cellSize / 2, Math.min(this.width - this.cellSize / 2, midX + bend * this.cellSize)),
+        ctrlY: Math.max(this.cellSize / 2, Math.min(this.height - this.cellSize / 2, ctrlY)),
+        payloadPower: f.payloadPower, volley, t: 0, duration: duration + i * .105,
       };
     });
-    this.planes.push(...flights);
+    this.boomerangs.push(...flights);
     this.spawnParticles(ev.origin.r, ev.origin.c, 3, '#fff0ae', 'star', this.cellSize * 1.3);
     await this.wait(duration * 1000 - 35);
   }
@@ -587,7 +609,7 @@ export class BoardCanvas {
 
   /** 引擎已按输入顺序落子。镜像棋盘并行播放，最后完成的一手负责同步和结算。 */
   public async playTimeline(events: GameEvent[], finalState: BoardState, signal?: AbortSignal, tool?: ToolType): Promise<boolean> {
-    const cells = new Set<Cell>();
+    const lastUse = new Map<Cell, number>();
     const waits = new Map<GameEvent, Set<Promise<void>>>();
     let phase = events[0];
     for (const [i, ev] of events.entries()) {
@@ -596,8 +618,10 @@ export class BoardCanvas {
       if (prev === 'swap' || prev === 'fall' || ev.type === 'fall' || ev.type === 'shuffle') phase = ev;
       for (const { r, c } of touchedCells(ev, this.visGrid)) {
         const cell = this.visGrid[r]?.[c];
-        if (!cell || cells.has(cell)) continue;
-        cells.add(cell);
+        if (!cell) continue;
+        const seen = lastUse.has(cell);
+        lastUse.set(cell, i);
+        if (seen) continue;
         for (const [occupied, done] of this.playing) {
           if (!occupied.has(cell)) continue;
           if (!waits.has(phase)) waits.set(phase, new Set());
@@ -605,10 +629,10 @@ export class BoardCanvas {
         }
       }
     }
-    const done = this.animateEvents(events, finalState, waits, signal, tool);
-    this.playing.set(cells, done);
+    const done = this.animateEvents(events, finalState, waits, lastUse, signal, tool);
+    this.playing.set(lastUse, done);
     await done;
-    this.playing.delete(cells);
+    this.playing.delete(lastUse);
     if (this.playing.size) return false;
     if (finalState.score > this.syncedScore) this.cb.onScoreVisual?.(finalState.score - this.syncedScore);
     this.syncFromState(finalState);
@@ -616,7 +640,8 @@ export class BoardCanvas {
   }
 
   private async animateEvents(events: GameEvent[], finalState: BoardState,
-    waits: Map<GameEvent, Set<Promise<void>>>, signal?: AbortSignal, tool?: ToolType): Promise<void> {
+    waits: Map<GameEvent, Set<Promise<void>>>, lastUse: Map<Cell, number>,
+    signal?: AbortSignal, tool?: ToolType): Promise<void> {
     this.hinted = null;
     this.selected = null;
     // 仅供演示页切换场景时取消，正式对局按完整时间轴播放。
@@ -672,16 +697,25 @@ export class BoardCanvas {
             this.dragMotion.delete(vp);
             return [{ vp, from, to, r: vp.r, c: vp.c }];
           });
-          if (ev.valid) sfx.swap();
-          else sfx.invalid();
+          const dr = ev.b.r - ev.a.r, dc = ev.b.c - ev.a.c;
+          let landingPending = ev.valid;
+          if (!ev.valid) sfx.invalid();
           const duration = ev.valid ? Math.max(85, 180 * Math.sqrt(remaining)) : 255;
           await this.addTween(duration, u => {
-            const t = u * u * (3 - 2 * u);
+            // 木扣声约 34 毫秒后达到峰值，另留半帧给动画采样。
+            if (landingPending && (1 - u) * duration <= 42) {
+              landingPending = false;
+              sfx.swap();
+            }
+            // 接住手指松开时的速度；两块棋子沿相反的浅弧错开。
+            const t = held && ev.valid ? u * (1 + u * (1 - u)) : u * u * (3 - 2 * u);
+            const arc = ev.valid ? .105 * remaining * Math.sin(Math.PI * t) : 0;
             const bump = ev.valid ? 0 : Math.sin(u * Math.PI) ** 2 * remaining * 0.65;
             for (const { vp, from, to, r, c } of pair) {
               const end = ev.valid ? to : from;
-              vp.r = r + (end.r - r) * t + (to.r - from.r) * bump;
-              vp.c = c + (end.c - c) * t + (to.c - from.c) * bump;
+              const bend = vp === vpA ? arc : -arc;
+              vp.r = r + (end.r - r) * t + (to.r - from.r) * bump - dc * bend;
+              vp.c = c + (end.c - c) * t + (to.c - from.c) * bump + dr * bend;
             }
             if (held) vpA.scaleX = vpA.scaleY = 1 + 0.12 * (1 - t);
           });
@@ -709,7 +743,7 @@ export class BoardCanvas {
           await this.addTween(double ? 465 : 340, u => {
             const e = easeInOutQuad(u);
             if (double && vpFrom && vpTo) {
-              // 双球沿相反的弧线绕向中点，光浪从相遇处开始。
+              // 双球沿相反的弧线绕向中点，合并后开始旋转。
               const dr = ev.to.r - ev.from.r;
               const dc = ev.to.c - ev.from.c;
               const arc = .46 * Math.sin(u * Math.PI);
@@ -717,8 +751,6 @@ export class BoardCanvas {
               vpFrom.c = ev.from.c + dc * e / 2 - dr * arc;
               vpTo.r = ev.to.r - dr * e / 2 - dc * arc;
               vpTo.c = ev.to.c - dc * e / 2 + dr * arc;
-              vpFrom.rot = u * Math.PI;
-              vpTo.rot = -vpFrom.rot;
               for (const vp of [vpFrom, vpTo]) {
                 vp.scaleX = vp.scaleY = 1 + .32 * e;
                 vp.glow = e;
@@ -728,7 +760,7 @@ export class BoardCanvas {
             if (vpFrom) {
               vpFrom.r = ev.from.r + (ev.to.r - ev.from.r) * e;
               vpFrom.c = ev.from.c + (ev.to.c - ev.from.c) * e;
-              vpFrom.scaleX = vpFrom.scaleY = 1 + e * 0.35;
+              vpFrom.scaleX = vpFrom.scaleY = 1 + (ev.comboKind.startsWith('rainbow_') ? Math.sin(u * Math.PI) : e) * .35;
             }
             if (vpTo) {
               vpTo.scaleX = vpTo.scaleY = 1 + Math.sin(u * Math.PI) * 0.4;
@@ -768,7 +800,12 @@ export class BoardCanvas {
           const pt = this.cellCenter(ev.origin.r, ev.origin.c);
           const distance = (p: Pos) => Math.max(Math.abs(p.r - ev.origin.r), Math.abs(p.c - ev.origin.c));
           const reach = Math.max(1, ...ev.affected.map(distance));
-          const travel = featured ? 610 : 355;
+          const travel = featured ? 625 : 390;
+          // 火箭的位移是 .48t + .52t²。用同一条曲线反解每格的命中时间。
+          const arrival = (p: Pos) => {
+            const d = distance(p) / (reach + .5);
+            return travel * 2 * d / (.48 + Math.sqrt(.48 ** 2 + 2.08 * d));
+          };
           for (const axis of ev.axes) {
             this.beams.push({
               x: pt.x,
@@ -777,14 +814,13 @@ export class BoardCanvas {
               bandWidth: ev.bandWidth, reach: (reach + .5) * this.cellSize,
               t: 0,
               duration: travel / 820,
-              color: ev.bandWidth >= 3 ? '#ff9924' : '#ffef85',
             });
           }
           if (inVolley) {
-            for (const p of ev.affected) recordArrival(p, travel * distance(p) / (reach + .5));
+            for (const p of ev.affected) recordArrival(p, arrival(p));
             sweeps.push(this.wait(travel / .82));
           } else if (events[idx + 1]?.type === 'damage') {
-            hitDelay = p => Math.round(travel * distance(p) / (reach + .5));
+            hitDelay = p => Math.round(arrival(p));
           } else {
             await this.wait(150);
           }
@@ -824,11 +860,11 @@ export class BoardCanvas {
             const distance = to ? Math.hypot(to.r - ev.origin.r, to.c - ev.origin.c) : 0;
             const duration = .72 + Math.min(.36, distance * .045);
             if (to) recordArrival(to, duration * 1000 - 35);
-            sweeps.push(this.launchPlanes(ev, duration, (idx % 3 - 1) * .6));
+            sweeps.push(this.launchBoomerangs(ev, duration, true));
           } else {
-            sfx.copter();
+            sfx.boomerang();
             const duration = featured ? .85 : .7;
-            const landed = this.launchPlanes(ev, duration);
+            const landed = this.launchBoomerangs(ev, duration);
             if (events[idx + 1]?.type === 'damage' && !ev.flights[0]?.payloadPower) {
               ev.flights.forEach((f, i) => recordArrival(f.to, duration * 1000 + i * 105 - 35));
             } else {
@@ -846,47 +882,53 @@ export class BoardCanvas {
             this.visPieces.delete(source.piece.id);
             source.piece = null;
           }
-          const distance = (p: Pos) => Math.hypot(p.r - ev.origin.r, p.c - ev.origin.c);
+          // 按顺时针扫描。每条光束携带原目标的道具信息，排序不改变转化位置。
+          const angle = (p: Pos) => Math.atan2(p.c - ev.origin.c, ev.origin.r - p.r);
+          const interval = ev.createdPowers ? Math.min(78, 610 / Math.max(1, ev.targets.length - 1)) : 40;
           const rays = ev.targets.map((pos, i) => ({ pos, created: ev.createdPowers?.[i] }))
-            .sort((a, b) => distance(a.pos) - distance(b.pos))
-            .map((ray, i) => ({ ...ray, arrival: 520 + 390 * i / Math.max(1, ev.targets.length - 1) }));
+            .sort((a, b) => angle(a.pos) - angle(b.pos))
+            .map((ray, i) => ({ ...ray, arrival: 410 + interval * i }));
           const fx: RainbowEffect = {
-            kind: 'cast', origin: ev.origin, superMode: ev.superMode,
+            kind: 'cast', origin: ev.origin, superMode: ev.superMode, color: tileColor(ev.targetColor),
             elapsed: 0, duration: rays[rays.length - 1].arrival + 225, rays,
           };
           this.rainbows.add(fx);
           let lit = 0;
-          await this.addTween(fx.duration, u => {
+          const cast = this.addTween(fx.duration, u => {
             fx.elapsed = u * fx.duration;
             const previous = lit;
             while (lit < rays.length && rays[lit].arrival <= fx.elapsed) {
               const { pos, created } = rays[lit++];
+              if (!created) continue;
               const cell = this.visGrid[pos.r][pos.c];
-              const old = cell.piece && this.visPieces.get(cell.piece.id);
-              if (created) {
-                if (old) this.visPieces.delete(old.id);
-                cell.piece = { ...created.piece };
-                this.visPieces.set(created.piece.id, {
-                  id: created.piece.id, piece: { ...created.piece }, ...pos,
-                  scaleX: 1, scaleY: 1, alpha: 1, rot: 0, shakeAmp: 0,
-                  formedAt: this.totalTime,
-                });
-                this.spawnParticles(pos.r, pos.c, 4, '#fff4ba', 'star', this.cellSize * 2);
-              } else if (old && !cell.overlay) {
-                old.glow = .87;
-              }
+              if (cell.piece) this.visPieces.delete(cell.piece.id);
+              cell.piece = { ...created.piece };
+              this.visPieces.set(created.piece.id, {
+                id: created.piece.id, piece: { ...created.piece }, ...pos,
+                scaleX: 1, scaleY: 1, alpha: 1, rot: 0, shakeAmp: 0,
+                formedAt: this.totalTime,
+              });
+              this.spawnParticles(pos.r, pos.c, 4, '#fff4ba', 'star', this.cellSize * 2);
             }
             if (lit > previous) {
-              sfx.rainbowChime((lit - 1) / Math.max(1, rays.length - 1));
-              if (lit === rays.length && !ev.createdPowers) sfx.rainbowRelease();
+              if (ev.createdPowers) sfx.rainbowChime((lit - 1) / Math.max(1, rays.length - 1));
+              else if (lit === rays.length) sfx.rainbowRelease();
             }
+          }).then(() => {
+            this.rainbows.delete(fx);
+            if (!this.cancelled) this.triggerShake(ev.superMode ? 5 : 3, .18);
           });
-          this.rainbows.delete(fx);
-          if (this.cancelled) break;
-          this.triggerShake(ev.superMode ? 5 : 3, .18);
           if (ev.createdPowers) {
+            await cast;
+            if (this.cancelled) break;
             volleyEnd = idx + ev.createdPowers.length;
             sfx.rainbowRelease();
+          } else {
+            // 木片在爆开前先压缩 106ms，冰层即时碎裂。激光抵达时才出现爆点。
+            for (const { pos, arrival } of rays) {
+              recordArrival(pos, arrival - (this.visGrid[pos.r][pos.c].overlay ? 0 : 106));
+            }
+            sweeps.push(cast);
           }
           break;
         }
@@ -912,7 +954,10 @@ export class BoardCanvas {
             if (fx.elapsed < release && ms >= release) sfx.rainbowRelease();
             fx.elapsed = ms;
           }).then(() => { this.rainbows.delete(fx); }));
-          hitDelay = p => Math.round(charge + travel * distance(p) / reach);
+          hitDelay = p => {
+            const cell = this.visGrid[p.r][p.c];
+            return Math.round(charge + travel * distance(p) / reach) - (cell.overlay || cell.blocker ? 0 : 106);
+          };
           break;
         }
 
@@ -977,25 +1022,33 @@ export class BoardCanvas {
             }
 
             if (shrinking.length > 0) {
-              let burst = false;
-              await this.addTween(285, u => {
-                const pop = Math.sin(Math.PI * Math.min(1, u / .56));
-                const shrink = easeInOutQuad(Math.max(0, (u - .34) / .66));
-                if (!burst && u >= .36) {
-                  burst = true;
-                  if (finishRainbow) sfx.rainbowChime(ring / Math.max(1, rings.length - 1));
-                  else sfx.match(ev.combo + Math.min(4, ring));
-                  for (const vp of shrinking) {
+              const big = ev.hits.length > 6 || ev.combo > 1;
+              const stagger = rings.length === 1 && shrinking.length <= 5 ? 12 : 0;
+              const last = (shrinking.length - 1) * stagger;
+              let bursts = 0;
+              await this.addTween(285 + last, u => {
+                for (let i = 0; i < shrinking.length; i++) {
+                  const vp = shrinking[i];
+                  const ms = Math.max(0, u * (285 + last) - i * stagger);
+                  const wind = Math.min(1, ms / 106);
+                  const press = Math.sin(Math.PI * wind);
+                  const pop = wind * wind;
+                  const shrink = easeOutCubic(Math.min(1, Math.max(0, (ms - 106) / 155)));
+                  if (ms >= 106 && i === bursts) {
+                    bursts++;
+                    if (!i) {
+                      if (finishRainbow) sfx.rainbowChime(ring / Math.max(1, rings.length - 1));
+                      else sfx.match(ev.combo + Math.min(4, ring));
+                    }
                     const col = vp.piece.kind === 'animal' ? tileColor(vp.piece.color) : '#f6b954';
-                    this.spawnParticles(vp.r, vp.c, 5, col, 'chip', this.cellSize * 2.75);
-                    this.spawnParticles(vp.r, vp.c, 2, '#fff4c7', 'star', this.cellSize * 1.65);
+                    this.spawnParticles(vp.r, vp.c, 1, col, 'impact', big ? 1 : .87);
+                    this.spawnParticles(vp.r, vp.c, 6, col, 'chip', this.cellSize * (big ? 6.1 : 5.1));
+                    this.spawnParticles(vp.r, vp.c, 3, '#fff4c7', 'star', this.cellSize * 4.25);
                   }
-                }
-                for (const vp of shrinking) {
-                  vp.scaleX = (1 + pop * .14) * (1 - shrink);
-                  vp.scaleY = (1 + pop * .09) * (1 - shrink);
-                  vp.glow = pop * .48;
-                  vp.alpha = 1 - shrink ** 2;
+                  vp.scaleX = (1 - press * .045 + pop * .17) * (1 - shrink);
+                  vp.scaleY = (1 - press * .14 + pop * .18) * (1 - shrink);
+                  vp.glow = pop * .8;
+                  vp.alpha = 1 - shrink;
                 }
               });
               for (const vp of shrinking) this.visPieces.delete(vp.id);
@@ -1109,17 +1162,19 @@ export class BoardCanvas {
           }
 
           // 补入的木片逐个进场，顺着实际落点路径加速，再轻轻回弹。
-          const duration = Math.min(435, 186 + maxSegments * 39);
+          const duration = Math.min(470, 190 + maxSegments * 40);
           await this.addTween(duration + 100, u => {
             const ms = u * (duration + 100);
-            const landing = Math.max(0, (ms - duration) / 100);
-            const bounce = Math.sin(landing * Math.PI * 2) * (1 - landing);
             for (const { vp, path, spawned } of items) {
               const segs = path.length - 1;
               if (segs <= 0) continue;
-              const lag = spawned ? duration * (1 - Math.sqrt(segs / maxSegments)) : 0;
-              const t = Math.max(0, Math.min(1, (ms - lag) / (duration - lag)));
-              const progress = (.22 + .78 * t) * t * segs;
+              // 同列最下方先着地。短路径提前一两帧，整波仍在同一时间收稳。
+              const land = duration - Math.min(34, (maxSegments - segs) * 9);
+              const lag = spawned ? land * (1 - Math.sqrt(segs / maxSegments)) : 0;
+              const t = Math.max(0, Math.min(1, (ms - lag) / (land - lag)));
+              const settle = Math.max(0, Math.min(1, (ms - land) / 100));
+              const bounce = Math.sin(settle * Math.PI * 2) * (1 - settle) ** 1.4;
+              const progress = t * (.22 + t * (2.06 - 1.28 * t)) * segs;
               const segIdx = Math.min(segs - 1, Math.floor(progress));
               const localU = progress - segIdx;
               const a = path[segIdx];
@@ -1127,7 +1182,7 @@ export class BoardCanvas {
               vp.r = a.r + (b.r - a.r) * localU;
               vp.c = a.c + (b.c - a.c) * localU;
               vp.alpha = spawned ? Math.min(1, t * 3.6) : 1;
-              const stretch = .055 * Math.sin(Math.PI * t) - .115 * bounce;
+              const stretch = .068 * Math.sin(Math.PI * t) - .15 * bounce;
               vp.scaleX = 1 - stretch;
               vp.scaleY = 1 + stretch;
               vp.r += .04 * bounce;
@@ -1186,6 +1241,10 @@ export class BoardCanvas {
         }
 
       }
+      // 本轮后面不会再碰到的格子可立即接下一划，并行特效全部落完前仍保留占用。
+      if (!sweeps.length) {
+        for (const [cell, last] of lastUse) if (last <= idx) lastUse.delete(cell);
+      }
     }
 
     if (sweeps.length) await Promise.all(sweeps);
@@ -1194,7 +1253,7 @@ export class BoardCanvas {
     if (finalState.status !== 'playing' && !signal?.aborted) {
       const tail = Math.max(0, this.shakeTimer,
         ...this.particles.map(p => p.maxLife - p.life),
-        ...[...this.planes, ...this.waves, ...this.beams, ...this.texts]
+        ...[...this.boomerangs, ...this.waves, ...this.beams, ...this.texts]
           .map(fx => fx.duration - fx.t),
         ...Array.from(this.visPieces.values(), vp =>
           vp.formedAt === undefined ? 0 : vp.formedAt + .55 - this.totalTime),
@@ -1206,21 +1265,17 @@ export class BoardCanvas {
     if (this.cancelled || signal?.aborted) {
       this.terrainKey = '';
       this.particles.length = this.texts.length = 0;
-      this.planes.length = this.waves.length = this.beams.length = 0;
+      this.boomerangs.length = this.waves.length = this.beams.length = 0;
       this.rainbows.clear();
     }
     this.cancelled = false;
   }
 
-  private loop = (now: number): void => {
-    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
-    this.lastTime = now;
+  public frame(scene: PlayScene, dt: number): void {
     this.totalTime += dt;
-
     this.update(dt);
-    this.render();
-    this.rafId = requestAnimationFrame(this.loop);
-  };
+    this.render(scene);
+  }
 
   private update(dt: number): void {
     // 每帧跟随最近一次指针位置；约 40ms 内追上 95% 的距离。
@@ -1260,22 +1315,26 @@ export class BoardCanvas {
       if (this.shakeTimer === 0) this.shakeIntensity = 0;
     }
 
-    // 粒子更新
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
+    // 阻力和重力解析积分，30/60/120 Hz 都沿同一条轨迹。单趟压紧数组。
+    let live = 0;
+    const drag = 4.8;
+    const decay = Math.exp(-drag * dt);
+    const travel = (1 - decay) / drag;
+    for (const p of this.particles) {
       p.life += dt;
-      if (p.life >= p.maxLife) {
-        this.particles.splice(i, 1);
-        continue;
-      }
-      p.vy += p.gravity * dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
+      if (p.life >= p.maxLife) continue;
+      const terminal = p.gravity / drag;
+      p.x += p.vx * travel;
+      p.y += (p.vy - terminal) * travel + terminal * dt;
+      p.vx *= decay;
+      p.vy = (p.vy - terminal) * decay + terminal;
       p.rot += p.vrot * dt;
       p.alpha = 1 - (p.life / p.maxLife) ** 2;
+      this.particles[live++] = p;
     }
+    this.particles.length = live;
 
-    // 激光光束
+    // 双向火箭
     for (let i = this.beams.length - 1; i >= 0; i--) {
       this.beams[i].t += dt;
       if (this.beams[i].t >= this.beams[i].duration) this.beams.splice(i, 1);
@@ -1287,12 +1346,12 @@ export class BoardCanvas {
       if (this.waves[i].t >= this.waves[i].duration) this.waves.splice(i, 1);
     }
 
-    // 飞机沿各自航线抵达落点
-    for (let i = this.planes.length - 1; i >= 0; i--) {
-      const c = this.planes[i];
+    // 回旋镖沿各自航线抵达落点
+    for (let i = this.boomerangs.length - 1; i >= 0; i--) {
+      const c = this.boomerangs[i];
       c.t += dt;
       if (c.t >= c.duration) {
-        this.planes.splice(i, 1);
+        this.boomerangs.splice(i, 1);
       }
     }
 
@@ -1303,42 +1362,21 @@ export class BoardCanvas {
     }
   }
 
-  private render(): void {
-    const ctx = this.ctx;
-    ctx.save();
-    ctx.scale(this.dpr, this.dpr);
-    ctx.clearRect(0, 0, this.width, this.height);
-
-    if (!this.state || this.visGrid.length === 0) {
-      ctx.restore();
-      return;
-    }
-
-    // 微震屏偏移
-    if (this.shakeTimer > 0) {
-      const decay = this.shakeTimer / 0.3;
-      const sx = Math.sin(this.shakeTimer * 68) * this.shakeIntensity * decay * .48;
-      const sy = Math.sin(this.shakeTimer * 95) * this.shakeIntensity * decay * .63;
-      ctx.translate(sx, sy);
-    }
-
-    // 1. 只在地形或布局变化时重画底板，出口箭头仍逐帧跳动。
-    const { width, height } = this.canvas;
-    const key = `${width},${height},${this.dpr},${this.originX},${this.originY},${this.cellSize}`;
-    if (this.terrainKey !== key) {
-      this.terrainLayer.width = width;
-      this.terrainLayer.height = height;
-      const layer = this.terrainLayer.getContext('2d')!;
-      layer.scale(this.dpr, this.dpr);
-      const visual = { ...this.state, grid: this.visGrid };
-      drawBoardTerrain(layer, visual, traceBoardLoops(visual), this.originX, this.originY, this.cellSize);
+  private render(scene: PlayScene): void {
+    if (!this.state || !this.visGrid.length) return;
+    const state = this.state;
+    const shake = this.shakeIntensity * this.shakeTimer / .3;
+    scene.layout(this.width, this.height, this.dpr,
+      Math.sin(this.shakeTimer * 68) * shake * .48,
+      Math.sin(this.shakeTimer * 95) * shake * .63);
+    const key = [this.width, this.height, this.dpr, this.originX, this.originY, this.cellSize].join(',');
+    scene.paint('floor', this.terrainKey !== key, ctx => {
+      const visual = { ...state, grid: this.visGrid };
+      this.terrainClip = drawBoardTerrain(ctx, visual, traceBoardLoops(visual), this.originX, this.originY, this.cellSize);
       this.terrainKey = key;
-    }
-    ctx.drawImage(this.terrainLayer, 0, 0, width / this.dpr, height / this.dpr);
-    drawDropArrows(ctx, this.state, this.originX, this.originY, this.cellSize, this.totalTime);
+    });
 
     // 2. 木地板
-    const carpetSprite = getSprite('carpet');
     for (let r = 0; r < this.state.rows; r++) {
       for (let c = 0; c < this.state.cols; c++) {
         const cell = this.visGrid[r][c];
@@ -1349,12 +1387,17 @@ export class BoardCanvas {
         if (t === 0) continue;
         const edge = (this.cellSize - 2) * t;
         const inset = (this.cellSize - edge) / 2;
-        ctx.drawImage(carpetSprite, x + inset, y + inset - 6 * (1 - t), edge, edge);
+        scene.sprite('carpet', x + inset + edge / 2, y + inset + edge / 2 - 6 * (1 - t), edge);
       }
     }
 
     // 3. 选中/提示/工具悬停高亮底框
-    this.drawSelectionHighlights(ctx);
+    if (this.selected || this.dragStart || this.hinted || this.activeTool || state.goals.some(g => g.type === 'drop')) {
+      scene.paint('guides', true, ctx => {
+        drawDropArrows(ctx, state, this.originX, this.originY, this.cellSize, this.totalTime);
+        this.drawSelectionHighlights(ctx);
+      });
+    }
 
     // 4. 中层固定障碍物（木箱、云团、蜂蜜）
     for (let r = 0; r < this.state.rows; r++) {
@@ -1371,10 +1414,11 @@ export class BoardCanvas {
           const hp = Math.max(1, Math.min(2, cell.blocker.hp)) as 1 | 2;
           key = `cloud:${hp}`;
         }
-        ctx.drawImage(getSprite(key), x, y, this.cellSize, this.cellSize);
+        scene.sprite(key, x + this.cellSize / 2, y + this.cellSize / 2, this.cellSize);
       }
     }
 
+    let hasPrism = false;
     // 5. 实体棋子与道具
     for (const vp of this.visPieces.values()) {
       const pt = this.cellCenter(vp.r, vp.c);
@@ -1408,7 +1452,7 @@ export class BoardCanvas {
         sy *= 1.07;
       }
 
-      let propAngle = 0;
+      let spinFrame = 0;
       if (vp.piece.kind === 'power') {
         const age = vp.formedAt === undefined ? 1 : this.totalTime - vp.formedAt;
         const t = Math.min(1, age / .55);
@@ -1416,10 +1460,10 @@ export class BoardCanvas {
         const entry = Math.min(1, age / .32);
         // 先弹开再收稳。旋转单独使用真实时间，不随连消加速。
         const pop = 1 + .68 * (entry - 1) ** 2 * (3 * entry - 1);
-        const breath = 1 + Math.sin(this.totalTime * 3.3 + vp.id) * .024;
-        sx *= pop * breath;
-        sy *= pop * breath;
-        const turn = (1 - t) ** 3 * (1 + 3 * t);
+        const disco = vp.piece.power === 'rainbow' || vp.piece.power === 'super_rainbow';
+        const scale = disco ? 1 - (1 - entry) ** 3 : pop * (1 + Math.sin(this.totalTime * 3.3 + vp.id) * .024);
+        sx *= scale;
+        sy *= scale;
         if (vp.piece.power === 'rocket_h') {
           sx *= 1 + lift * .18;
           sy *= 1 - lift * .09;
@@ -1429,12 +1473,12 @@ export class BoardCanvas {
         } else if (vp.piece.power === 'bomb') {
           rot += Math.sin(t * Math.PI * 3) * .32 * (1 - t);
           offsetY -= lift * this.cellSize * .08;
-        }
-        if (vp.piece.power === 'rainbow' || vp.piece.power === 'super_rainbow') {
-          rot += -Math.PI * turn + this.totalTime * (vp.piece.power === 'super_rainbow' ? 1.5 : 0.7);
+        } else if (disco) {
+          hasPrism ||= t < 1;
         } else if (vp.piece.power === 'copter') {
-          propAngle = this.totalTime * 3.6 + vp.id - Math.PI * 4 * turn;
-          rot -= .18 * lift;
+          const turn = (1 - t) ** 3 * (1 + 3 * t);
+          spinFrame = Math.round(108 * (1 - turn)) % 108;
+          rot += .07 * Math.sin(this.totalTime * 2 + vp.id);
           offsetY -= (.085 * lift + .024 * Math.sin(this.totalTime * 3 + vp.id)) * this.cellSize;
         }
       }
@@ -1442,51 +1486,16 @@ export class BoardCanvas {
       const jx = vp.shakeAmp > 0 ? (Math.random() - 0.5) * vp.shakeAmp * 2 : 0;
       const jy = vp.shakeAmp > 0 ? (Math.random() - 0.5) * vp.shakeAmp * 2 : 0;
 
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, Math.min(1, vp.alpha));
-      ctx.translate(pt.x + jx, pt.y + offsetY + jy);
-      ctx.rotate(rot);
-      ctx.scale(sx, sy);
-
-      if (vp.glow) {
-        const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, this.cellSize * .72);
-        glow.addColorStop(0, '#fffcd3');
-        glow.addColorStop(.56, '#ffe397');
-        glow.addColorStop(1, '#ffde7500');
-        ctx.globalAlpha *= vp.glow;
-        ctx.fillStyle = glow;
-        ctx.fillRect(-this.cellSize, -this.cellSize, this.cellSize * 2, this.cellSize * 2);
-        ctx.globalAlpha = vp.alpha;
-      }
-      // 道具底层微光光环
-      if (vp.piece.kind === 'power') {
-        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, this.cellSize * 0.56);
-        glow.addColorStop(
-          0,
-          vp.piece.power === 'super_rainbow'
-            ? 'rgba(218, 128, 255, 0.72)'
-            : 'rgba(255, 236, 128, 0.55)',
-        );
-        glow.addColorStop(1, 'rgba(255, 236, 128, 0)');
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(0, 0, this.cellSize * 0.56, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      const drawSize = this.cellSize * 0.94;
+      const x = pt.x + jx, y = pt.y + offsetY + jy;
+      const size = this.cellSize * .94;
+      const power = vp.piece.kind === 'power';
+      const glow = vp.glow || (power ? .53 : 0);
+      if (glow) scene.sprite('fx:halo', x, y, size * 1.5, size * 1.5, 0, glow * vp.alpha);
       if (vp.piece.kind === 'power' && vp.piece.power === 'copter') {
-        drawPlane(ctx, drawSize, propAngle);
+        scene.sprite('flight', x, y, size * sx, size * sy, rot, vp.alpha, spinFrame);
       } else {
-        const sprite = getSprite(pieceSpriteKey(vp.piece));
-        ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
-        if (vp.piece.kind === 'power' && (vp.piece.power === 'rainbow' || vp.piece.power === 'super_rainbow')) {
-          ctx.rotate(-rot);
-          ctx.scale(this.cellSize, this.cellSize);
-          drawRainbowShine(ctx, vp.formedAt === undefined ? 1 : this.totalTime - vp.formedAt, this.totalTime * 2.8 + vp.id);
-        }
+        scene.sprite(pieceSpriteKey(vp.piece), x, y, size * sx, size * sy, rot, vp.alpha);
       }
-      ctx.restore();
     }
 
     // 6. 表层冰晶覆罩（Overlay）
@@ -1497,10 +1506,37 @@ export class BoardCanvas {
         const x = this.originX + c * this.cellSize;
         const y = this.originY + r * this.cellSize;
         const hp = Math.max(1, Math.min(2, cell.overlay.hp)) as 1 | 2;
-        ctx.drawImage(getSprite(`ice:${hp}`), x, y, this.cellSize, this.cellSize);
+        scene.sprite(`ice:${hp}`, x + this.cellSize / 2, y + this.cellSize / 2, this.cellSize);
       }
     }
 
+    // 栅栏在地板和木片之上，铺满地板后仍看得清阻隔方向。
+    for (const { r, c, side } of state.level.walls ?? []) {
+      const vertical = side === 'left' || side === 'right';
+      const offset = side === 'right' || side === 'bottom' ? .5 : -.5;
+      const { x, y } = this.cellCenter(r + (vertical ? 0 : offset), c + (vertical ? offset : 0));
+      scene.sprite('fx:fence', x, y, this.cellSize, this.cellSize, vertical ? 0 : Math.PI / 2);
+    }
+
+    if (this.hinted || hasPrism || this.toolEffect || this.rainbows.size) {
+      scene.paint('overlay', true, ctx => this.drawGuides(ctx, hasPrism));
+    }
+    this.drawEffects(scene);
+  }
+
+  private drawGuides(ctx: CanvasRenderingContext2D, hasPrism: boolean): void {
+    if (hasPrism) {
+      for (const vp of this.visPieces.values()) {
+        if (vp.formedAt === undefined || vp.piece.kind !== 'power' || (vp.piece.power !== 'rainbow' && vp.piece.power !== 'super_rainbow')) continue;
+        const pt = this.cellCenter(vp.r, vp.c);
+        ctx.save();
+        ctx.translate(pt.x, pt.y);
+        ctx.scale(this.cellSize * vp.scaleX, this.cellSize * vp.scaleY);
+        ctx.globalAlpha = vp.alpha;
+        drawRainbowShine(ctx, this.totalTime - vp.formedAt);
+        ctx.restore();
+      }
+    }
     if (this.hinted) {
       const [a, b] = this.hinted;
       if (a.r !== b.r || a.c !== b.c) {
@@ -1528,9 +1564,28 @@ export class BoardCanvas {
         ctx.restore();
       }
     }
-    this.drawEffects(ctx);
+    if (this.toolEffect) {
+      ctx.save();
+      ctx.translate(this.originX, this.originY);
+      ctx.scale(this.cellSize, this.cellSize);
+      drawToolEffect(ctx, this.toolEffect);
+      ctx.restore();
+    }
+    for (const fx of this.rainbows) {
+      const pt = this.cellCenter(fx.origin.r, fx.origin.c);
+      ctx.save();
+      // 光环和暗部严格沿异形棋盘裁切，镂空处保留街景。
+      if (this.terrainClip) ctx.clip(this.terrainClip, 'evenodd');
+      ctx.globalAlpha = .18 * Math.min(1, fx.elapsed / 230, (fx.duration - fx.elapsed) / 175);
+      ctx.fillStyle = '#141828';
+      ctx.fillRect(0, 0, this.width, this.height);
+      ctx.globalAlpha = 1;
+      ctx.translate(pt.x, pt.y);
+      ctx.scale(this.cellSize, this.cellSize);
+      drawRainbow(ctx, fx, this.cellSize);
+      ctx.restore();
+    }
 
-    ctx.restore();
   }
 
   private drawSelectionHighlights(ctx: CanvasRenderingContext2D): void {
@@ -1554,7 +1609,7 @@ export class BoardCanvas {
     }
     if (this.dragStart && !this.activeTool) {
       drawBox(this.dragStart.pos, 'rgba(255, 246, 216, .32)', '#fff2c2');
-      if (this.dragStart.target && this.dragStart.moved) {
+      if (this.dragStart.target && this.dragStart.peak >= swipeDistance) {
         drawBox(this.dragStart.target, 'rgba(255, 210, 125, .36)', '#ffcf7e');
       }
     }
@@ -1579,194 +1634,106 @@ export class BoardCanvas {
     }
   }
 
-  private drawEffects(ctx: CanvasRenderingContext2D): void {
-    if (this.toolEffect) {
-      ctx.save();
-      ctx.translate(this.originX, this.originY);
-      ctx.scale(this.cellSize, this.cellSize);
-      drawToolEffect(ctx, this.toolEffect);
-      ctx.restore();
-    }
-    // 双头木火箭从中间分开，每条受击线都有自己的轨迹。
-    for (const b of this.beams) {
-      const u = b.t / b.duration;
-      const reach = b.reach * Math.min(1, u / .82);
-      const unit = this.cellSize;
-      const rocket = getSprite('power:rocket_h');
-      ctx.save();
-      ctx.translate(b.x, b.y);
-      if (b.axis === 'v') ctx.rotate(Math.PI / 2);
-      ctx.globalAlpha = Math.min(1, (1 - u) * 4);
-      for (let side = 0; side < 2; side++) {
-        ctx.scale(-1, 1);
-        const trail = ctx.createLinearGradient(reach - 2.8 * unit, 0, reach, 0);
-        trail.addColorStop(0, '#fcc65900');
-        trail.addColorStop(.69, b.color);
-        trail.addColorStop(1, '#fffbe0');
-        for (let i = 0; i < b.bandWidth; i++) {
-          const y = (i - (b.bandWidth - 1) / 2) * unit;
-          ctx.fillStyle = trail;
-          ctx.fillRect(0, y - unit * .11, reach, unit * .22);
-          ctx.fillRect(0, y + unit * .16, reach, unit * .036);
-          const half = rocket.width / 2;
-          ctx.drawImage(rocket, half, 0, half, rocket.height, reach - .22 * unit, y - unit / 2, unit / 2, unit);
+  private drawEffects(scene: PlayScene): void {
+    const unit = this.cellSize;
+    for (const beam of this.beams) {
+      const u = beam.t / beam.duration, t = Math.min(1, u / .82);
+      const reach = beam.reach * t * (.48 + .52 * t);
+      const alpha = Math.min(1, (1 - u) * 5.56);
+      const vertical = beam.axis === 'v';
+      const turn = vertical ? Math.PI / 2 : 0;
+      const opening = easeOutCubic(Math.min(1, t * 4));
+      for (let i = 0; i < beam.bandWidth; i++) {
+        const lane = (i - (beam.bandWidth - 1) / 2) * unit;
+        const x = beam.x + (vertical ? lane : 0), y = beam.y + (vertical ? 0 : lane);
+        const flash = Math.max(0, 1 - u * 3.6);
+        if (flash) scene.sprite('fx:flash', x, y, unit * 2, unit * 2, turn, flash);
+        for (const dir of [-1, 1]) {
+          const angle = turn + (dir < 0 ? Math.PI : 0);
+          const dx = vertical ? 0 : dir, dy = vertical ? dir : 0;
+          const cx = x + dx * reach, cy = y + dy * reach;
+          const flame = unit * (.72 + 1.55 * t + .13 * Math.sin(beam.t * 57)) * opening;
+          const nozzle = unit * (.21 + .1 * opening);
+          const tail = nozzle + flame / 2;
+          scene.sprite('fx:trail', cx - dx * tail, cy - dy * tail, flame, unit * .63, angle, alpha);
+          scene.sprite('fx:flash', cx - dx * nozzle, cy - dy * nozzle, unit * .74, unit * .58, angle, alpha * opening);
+          for (let j = 0; j < 4; j++) {
+            const age = (j * .25 + beam.t * 3.5) % 1;
+            const distance = nozzle + flame * age;
+            const drift = (j % 2 ? 1 : -1) * (.12 + .19 * age) * unit;
+            scene.sprite('fx:twinkle', cx - dx * distance - dy * drift, cy - dy * distance + dx * drift,
+              unit * .25, unit * .12, angle, (1 - age) * alpha * opening);
+          }
+          const size = unit * (.54 + .43 * opening);
+          scene.sprite('flight', cx, cy, size, size, angle, alpha, 108 + Math.floor(beam.t * 54) % 24);
         }
       }
-      ctx.restore();
     }
 
-    for (const fx of this.rainbows) {
-      const pt = this.cellCenter(fx.origin.r, fx.origin.c);
-      ctx.save();
-      // 只压暗棋盘已有像素，保留镂空处的场景。
-      ctx.globalCompositeOperation = 'source-atop';
-      ctx.globalAlpha = .27 * Math.min(1, fx.elapsed / 230, (fx.duration - fx.elapsed) / 175);
-      ctx.fillStyle = '#181538';
-      ctx.fillRect(0, 0, this.width, this.height);
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = 1;
-      ctx.translate(pt.x, pt.y);
-      ctx.scale(this.cellSize, this.cellSize);
-      drawRainbow(ctx, fx, this.totalTime);
-      ctx.restore();
-    }
-
-    // 星星盒的扩散波
     for (const w of this.waves) {
-      const u = w.t / w.duration;
-      const rad = w.maxRadius * u;
-      const alpha = 1 - u;
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, alpha);
-      const grad = ctx.createRadialGradient(w.x, w.y, rad * 0.3, w.x, w.y, Math.max(1, rad));
-      grad.addColorStop(0, 'rgba(255,255,255,0)');
-      grad.addColorStop(0.65, 'rgba(255, 194, 52, 0.55)');
-      grad.addColorStop(1, 'rgba(255, 255, 255, 0.95)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(w.x, w.y, rad, 0, Math.PI * 2);
-      ctx.fill();
-      const star = getSprite('icon:star');
-      ctx.translate(w.x, w.y);
-      ctx.rotate(u * .44);
-      ctx.globalAlpha = Math.min(1, (1 - u) * 2.6);
+      const u = w.t / w.duration, rad = w.maxRadius * u;
+      const alpha = Math.min(1, (1 - u) * 2.6);
+      scene.sprite('fx:wave', w.x, w.y, rad * 2, rad * 2, 0, alpha * .86);
+      scene.sprite('fx:wave', w.x, w.y, rad * 1.68, rad * 1.68, 0, alpha * .48);
+      scene.sprite('fx:flash', w.x, w.y, unit * 3.5, unit * 3.5, u, Math.max(0, 1 - u * 2.5));
       for (let i = 0; i < 12; i++) {
-        ctx.rotate(Math.PI / 6);
-        const size = this.cellSize * (i % 2 ? .36 : .61) * (1 - .4 * u);
-        ctx.drawImage(star, rad - size / 2, -size / 2, size, size);
+        const angle = u * .44 + i * Math.PI / 6;
+        const size = unit * (i % 2 ? .33 : .58) * (1 - .4 * u);
+        scene.sprite('icon:star', w.x + rad * Math.cos(angle), w.y + rad * Math.sin(angle), size, size, angle, alpha);
       }
-      ctx.restore();
     }
 
-    // 先转桨抬头，再沿曲线飞行。按航向翻转机身，接近落点时收小。
-    for (const c of this.planes) {
-      const phase = c.t / c.duration;
-      const u = easeInOutQuad(Math.max(0, (phase - .13) / .87));
-      const point = (t: number) => ({
-        x: (1 - t) ** 2 * c.fromX + 2 * (1 - t) * t * c.ctrlX + t * t * c.toX,
-        y: (1 - t) ** 2 * c.fromY + 2 * (1 - t) * t * c.ctrlY + t * t * c.toY,
-      });
-      const { x, y } = point(u);
-      const dx = (1 - u) * (c.ctrlX - c.fromX) + u * (c.toX - c.ctrlX);
-      const dy = (1 - u) * (c.ctrlY - c.fromY) + u * (c.toY - c.ctrlY);
-      const dir = c.toX < c.fromX ? -1 : 1;
-      const tilt = Math.atan2(dy, Math.abs(dx)) * .68 - .18;
-      const lift = Math.sin(phase * Math.PI);
-      const size = this.cellSize * (1 + .55 * lift);
-      ctx.save();
-      ctx.globalAlpha = Math.min(1, (1 - phase) * 7);
-      if (u > 0) {
-        ctx.lineCap = 'round';
-        ctx.strokeStyle = '#fff6dba6';
-        ctx.lineWidth = this.cellSize * .052;
-        ctx.setLineDash([this.cellSize * .065, this.cellSize * .14]);
-        ctx.beginPath();
-        for (let j = 6; j >= 0; j--) {
-          const p = point(Math.max(0, u - j * .045));
-          ctx.lineTo(p.x, p.y);
-        }
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-      ctx.translate(x, y);
-      ctx.scale(dir, 1);
-      ctx.rotate(tilt * Math.min(1, phase * 6));
-      drawPlane(ctx, size, c.t * 35);
-      if (c.payloadPower) {
-        const cargo = getSprite(`power:${c.payloadPower}`);
-        ctx.drawImage(cargo, -size * .26, size * .13, size * .59, size * .59);
-      }
-      ctx.restore();
-    }
+    for (const c of this.boomerangs) this.drawFlight(scene, c);
 
-    // 5. 碎屑与星光粒子
     for (const p of this.particles) {
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, p.alpha);
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.rot);
-      ctx.fillStyle = p.color;
-      if (p.shape === 'chip' || p.shape === 'wood') {
-        // 碎片翻滚时露出浅木色的切面。
-        const size = p.size * (.45 + .55 * p.alpha);
-        ctx.scale(size, size * (.35 + .65 * Math.abs(Math.cos(p.rot))));
-        ctx.beginPath();
-        ctx.moveTo(-.85, -.56);
-        ctx.lineTo(.56, -.66);
-        ctx.quadraticCurveTo(1.24, -.24, .77, .52);
-        ctx.lineTo(-.55, .69);
-        ctx.closePath();
-        ctx.fill();
-        ctx.clip();
-        ctx.fillStyle = '#58291059';
-        ctx.fillRect(-1, .25, 2, .5);
-        ctx.fillStyle = p.shape === 'wood' ? '#f1b76c' : '#fff6d58c';
-        ctx.fillRect(-1, -.7, 2, .28);
-      } else if (p.shape === 'ice') {
-        ctx.beginPath();
-        ctx.moveTo(0, -p.size);
-        ctx.lineTo(p.size * 0.75, 0);
-        ctx.lineTo(0, p.size);
-        ctx.lineTo(-p.size * 0.75, 0);
-        ctx.closePath();
-        ctx.fill();
-      } else if (p.shape === 'star') {
-        ctx.beginPath();
-        for (let i = 0; i < 8; i++) {
-          const r = i % 2 === 0 ? p.size : p.size * 0.38;
-          const a = (i * Math.PI) / 4;
-          if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-          else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-        }
-        ctx.closePath();
-        ctx.fill();
-      } else {
-        ctx.beginPath();
-        ctx.arc(0, 0, p.size * 0.65, 0, Math.PI * 2);
-        ctx.fill();
+      const u = p.life / p.maxLife;
+      if (p.shape === 'impact') {
+        const diameter = p.size * (.44 + 1.54 * easeOutCubic(u));
+        scene.sprite('fx:ring', p.x, p.y, diameter, diameter, p.rot + .15 * u, (1 - u) ** 1.4);
+        const flare = p.size * (1.4 - u);
+        scene.sprite('fx:flash', p.x, p.y, flare, flare, p.rot, Math.max(0, 1 - u * 2.2));
+        continue;
       }
-      ctx.restore();
+      const size = p.size * (1 + p.alpha);
+      const solid = p.shape === 'chip' || p.shape === 'wood';
+      const key: EffectKey = solid ? `fx:chip:${p.color}`
+        : p.shape === 'ice' ? `fx:ice:${p.color}` : p.shape === 'star' ? 'fx:twinkle' : `fx:dot:${p.color}`;
+      const stretch = solid ? .4 + .6 * Math.abs(Math.cos(p.rot)) : 1;
+      scene.sprite(key, p.x, p.y, size, size * stretch, p.rot, p.alpha);
     }
 
-    // 6. 金色描边飘字与连击播报
     for (const t of this.texts) {
       const u = t.t / t.duration;
-      const y = t.y - easeOutCubic(u) * this.cellSize * 1.25;
-      const scale = u < 0.22 ? 0.6 + (u / 0.22) * 0.5 : 1.1 - (u - 0.22) * 0.15;
-      const alpha = u > 0.68 ? 1 - (u - 0.68) / 0.32 : 1;
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, alpha);
-      ctx.translate(t.x, y);
-      ctx.scale(scale, scale);
-      ctx.font = `900 ${Math.round(t.size)}px "Arial Rounded MT Bold", "PingFang SC", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.lineWidth = Math.max(5, t.size * 0.22);
-      ctx.strokeStyle = t.stroke;
-      ctx.strokeText(t.text, 0, 0);
-      ctx.fillStyle = t.color;
-      ctx.fillText(t.text, 0, 0);
-      ctx.restore();
+      const y = t.y - easeOutCubic(u) * unit * 1.12;
+      const scale = .72 + .28 * easeOutCubic(Math.min(1, u * 5)) + .13 * Math.sin(Math.PI * Math.min(1, u * 3));
+      scene.caption(t.text, t.x, y, t.color, t.stroke, t.size, scale, Math.min(1, (1 - u) * 3));
     }
+  }
+
+  private drawFlight(scene: PlayScene, c: FlyingBoomerang): void {
+    const phase = c.t / c.duration;
+    const t = Math.min(1, Math.max(0, (phase - .06) / .89));
+    const u = t * t * (2.55 - 1.55 * t);
+    const unit = this.cellSize;
+    const lift = Math.sin(phase * Math.PI);
+    const size = unit * (.94 + (c.volley ? .19 : .42) * lift - .34 * t ** 8);
+    const alpha = Math.min(1, (1 - phase) * 12);
+    const x = (1 - u) ** 2 * c.fromX + 2 * (1 - u) * u * c.ctrlX + u * u * c.toX;
+    const y = (1 - u) ** 2 * c.fromY + 2 * (1 - u) * u * c.ctrlY + u * u * c.toY;
+    scene.sprite('fx:shadow', x, y + unit * (.23 + lift * .35), size, size * .47, 0, .48 * alpha);
+
+    // 每圈 108 帧。两道淡影跟随旋转，合成多枚时只保留一层。
+    const spin = Math.round(108 * c.t * (1.9 + phase));
+    for (let i = c.volley ? 1 : 2; i > 0; i--) {
+      const past = spin - i * 7;
+      if (past < 0) continue;
+      scene.sprite('flight', x, y, size, size, 0, .21 * lift * alpha / i, past % 108);
+    }
+    scene.sprite('flight', x, y, size, size, 0, alpha, spin % 108);
+    if (c.payloadPower) {
+      scene.sprite(`power:${c.payloadPower}`, x, y + size * .25, size * .49, size * .49, 0, alpha);
+    }
+    const hit = Math.max(0, (phase - .88) / .12);
+    if (hit) scene.sprite('fx:flash', c.toX, c.toY, unit * hit * 1.4, unit * hit * 1.4, .3, hit);
   }
 }
