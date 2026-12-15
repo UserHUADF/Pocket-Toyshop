@@ -108,7 +108,7 @@ export function saveProfile(profile: PlayerProfile): void {
   }
 }
 
-/** 计算当前连胜开局赠送的免费道具 & 是否激活超级彩虹球 */
+/** 计算当前连胜开局赠送的免费道具 & 是否激活超级迪斯科球 */
 export function getStreakBonus(winStreak: number): {
   freeBoosters: PreBoosterType[];
   superRainbow: boolean;
@@ -118,41 +118,41 @@ export function getStreakBonus(winStreak: number): {
     return {
       freeBoosters: ['rocket', 'bomb', 'rainbow'],
       superRainbow: true,
-      label: '赠送火箭、星星盒和超级彩虹球',
+      label: '赠送火箭、炸弹和超级迪斯科球',
     };
   }
   if (winStreak === 4) {
     return {
       freeBoosters: ['rocket', 'bomb', 'rainbow'],
       superRainbow: false,
-      label: '赠送火箭、星星盒和彩虹球',
+      label: '赠送火箭、炸弹和迪斯科球',
     };
   }
   if (winStreak === 3) {
     return {
       freeBoosters: ['rocket', 'bomb'],
       superRainbow: false,
-      label: '赠送火箭和星星盒',
+      label: '赠送火箭和炸弹',
     };
   }
   if (winStreak === 2) {
     return {
       freeBoosters: ['copter', 'rocket'],
       superRainbow: false,
-      label: '赠送小飞机和火箭',
+      label: '赠送回旋镖和火箭',
     };
   }
   if (winStreak === 1) {
     return {
       freeBoosters: ['copter'],
       superRainbow: false,
-      label: '赠送一架小飞机',
+      label: '赠送一枚回旋镖',
     };
   }
   return {
     freeBoosters: [],
     superRainbow: false,
-    label: '赢下这关，下一局赠送小飞机',
+    label: '赢下这关，下一局赠送回旋镖',
   };
 }
 

@@ -79,7 +79,7 @@ function isBlockedFromDirectlyAbove(state: BoardState, r: number, c: number): bo
  * 2) 当垂直无法填充被障碍/冰锁/空洞遮挡的空位时，允许左右斜上方方块斜向滑落（Diagonal Slide）；
  * 3) 记录每个 piece.id 的完整折线轨迹用于 Canvas 丝滑补间动画。
  */
-export function resolveGravity(state: BoardState): {
+export function resolveGravity(state: BoardState, combo = 1): {
   fallMoves: FallMove[];
   dropEvents: GameEvent[];
 } {
@@ -192,7 +192,7 @@ export function resolveGravity(state: BoardState): {
 
   // 若终态收走了收集物导致底部空出一格，再递归补齐一次
   if (finalDrops.length > 0) {
-    const more = resolveGravity(state);
+    const more = resolveGravity(state, combo);
     for (const m of more.fallMoves) {
       const existing = tracks.get(m.pieceId);
       if (existing) {
@@ -202,6 +202,16 @@ export function resolveGravity(state: BoardState): {
       }
     }
     dropEvents.push(...more.dropEvents);
+  }
+
+  // 按最终落点给新木片配色。首波保留部分天降，第二波起尽量让连消来自原有木片。
+  for (const move of tracks.values()) {
+    if (!move.spawned || move.piece.kind !== 'animal') continue;
+    const { r, c } = move.path[move.path.length - 1];
+    if (!createsMatchAt(state, r, c, move.piece.color)) continue;
+    if (combo === 1 && nextRandom(state) < .06) continue;
+    const safe = palette.filter(color => !createsMatchAt(state, r, c, color));
+    if (safe.length) move.piece.color = pickRandom(state, safe);
   }
 
   return {

@@ -3,9 +3,24 @@ import { prepareStage, stageHint } from '../src/levels/playable';
 import { nextRandom } from '../src/core/board';
 import { describe, expect, it, vi } from 'vitest';
 import { getLevelById } from '../src/levels/levels';
+import { shapeLevel } from '../src/levels/shape';
 import { loadProfile, recordLevelWin, saveProfile } from '../src/meta/store';
 
 describe('连续关卡', () => {
+  it('同时包含方盘和横竖长盘，缩窄后保留两条独立的橡果通道', () => {
+    const sizes = new Set<string>();
+    for (let id = 21; id <= 120; id++) {
+      const board = shapeLevel(getLevelById(id), id);
+      sizes.add(board.rows + '×' + board.cols);
+      expect(board.layout.join('').replaceAll('#', '').length).toBeLessThanOrEqual(54);
+      if (board.drops) {
+        expect(new Set(board.drops.map(p => p.c)).size).toBe(2);
+        for (const { c } of board.drops) expect(board.layout.every(row => row[c] === '.')).toBe(true);
+      }
+    }
+    expect(sizes).toEqual(new Set(['7×7', '7×8', '8×7', '8×8']));
+  });
+
   it('前段略收紧，之后按关号生成并维持可重复的目标', () => {
     expect([1, 2, 3].map(i => getLevelById(i).moves)).toEqual([15, 16, 15]);
     const configs = Array.from({ length: 100 }, (_, i) => getLevelById(21 + i));
@@ -38,6 +53,47 @@ describe('连续关卡', () => {
       vi.unstubAllGlobals();
     }
   });
+});
+
+it('随机候选连续失败时，后备盘仍按备战页的步数和目标开始', async () => {
+  vi.stubGlobal('crypto', { getRandomValues: (a: Uint32Array) => a.fill(2) });
+  try {
+    for (const id of [145, 165]) {
+      const level = getLevelById(id);
+      const state = await prepareStage(level, [], false);
+      expect(state, '第 ' + id + ' 关').toBeTruthy();
+      expect(state!.movesLeft).toBe(level.moves);
+      expect(state!.level.goals).toEqual(level.goals);
+      expect(state!.movesUsed).toBe(0);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('首批候选都失败时自动换盘，保留原关卡和连胜道具', async () => {
+  const level = getLevelById(342);
+  vi.stubGlobal('crypto', { getRandomValues: (a: Uint32Array) => a.fill(1) });
+  try {
+    const state = await prepareStage(level, ['rocket', 'bomb', 'rainbow'], true);
+    expect(state).toBeTruthy();
+    expect(await prepareStage(level, ['rocket', 'bomb', 'rainbow'], true)).toEqual(state);
+    expect(state!.level.goals).toEqual(level.goals);
+    expect(state!.movesLeft).toBe(level.moves);
+    expect(state!.superRainbowActive).toBe(true);
+    expect(state!.grid.flat().filter(cell => cell.piece?.kind === 'power')).toHaveLength(3);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('超时后不继续寻找新候选，也不返回未经验证的盘面', async () => {
+  const now = vi.spyOn(performance, 'now').mockReturnValueOnce(0).mockReturnValue(1501);
+  try {
+    expect(await prepareStage(getLevelById(4), [], false)).toBeNull();
+  } finally {
+    now.mockRestore();
+  }
 });
 
 it('正式开局可按提示原样重走至通关，不用手动道具或额外步数', async () => {

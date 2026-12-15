@@ -134,7 +134,7 @@ export function buildRoundedTerrainPath(
   return path;
 }
 
-/** 轮廓、格子与隔墙缓存在静态图层内。 */
+/** 轮廓和格子缓存在静态图层内。 */
 export function drawBoardTerrain(
   ctx: CanvasRenderingContext2D,
   state: BoardState,
@@ -142,22 +142,30 @@ export function drawBoardTerrain(
   originX: number,
   originY: number,
   cellSize: number,
-): void {
+): Path2D {
   const terrainPath = buildRoundedTerrainPath(loops, originX, originY, cellSize);
 
   const width = state.cols * cellSize;
   const height = state.rows * cellSize;
   ctx.save();
-  ctx.lineJoin = 'round';
-  ctx.shadowColor = '#162f4159';
-  ctx.shadowBlur = cellSize * 0.14;
-  ctx.shadowOffsetY = cellSize * 0.07;
-  ctx.strokeStyle = '#e3e7e7';
-  ctx.lineWidth = Math.max(4, cellSize * 0.1);
-  ctx.stroke(terrainPath);
+  // 阴影属性使用画布像素。只在外侧投影，保留镂空与半透明格底。
+  const scale = ctx.getTransform().a;
+  const outside = new Path2D(terrainPath);
+  outside.rect(0, 0, ctx.canvas.width / scale, ctx.canvas.height / scale);
+  ctx.clip(outside, 'evenodd');
+  ctx.shadowColor = 'rgba(30,40,60,.28)';
+  ctx.shadowBlur = 24 * scale;
+  ctx.shadowOffsetY = 10 * scale;
+  ctx.fill(terrainPath, 'evenodd');
   ctx.shadowColor = 'transparent';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(255,250,240,.9)';
+  ctx.lineWidth = 6;
+  ctx.stroke(terrainPath);
+  ctx.restore();
 
   // 只在可落子的轮廓内铺底，缺口透出场景。
+  ctx.save();
   ctx.clip(terrainPath, 'evenodd');
   const base = ctx.createLinearGradient(originX, originY, originX, originY + height);
   base.addColorStop(0, '#93a9c3f2');
@@ -174,37 +182,7 @@ export function drawBoardTerrain(
   ctx.lineWidth = Math.max(2, cellSize * 0.048);
   ctx.stroke(terrainPath);
   ctx.restore();
-
-  // 格间的木栅栏与蓝灰色外框区分
-  ctx.save();
-  ctx.lineCap = 'round';
-  for (let r = 0; r < state.rows; r++) {
-    for (let c = 0; c < state.cols; c++) {
-      const cell = state.grid[r][c];
-      if (!cell.active) continue;
-      const x = originX + c * cellSize;
-      const y = originY + r * cellSize;
-      const drawFence = (x1: number, y1: number, x2: number, y2: number) => {
-        ctx.strokeStyle = '#713e23';
-        ctx.lineWidth = Math.max(6, cellSize * 0.12);
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-        ctx.strokeStyle = '#efb16a';
-        ctx.lineWidth = Math.max(3, cellSize * 0.055);
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-      };
-      if (cell.walls.right) drawFence(x + cellSize, y + 4, x + cellSize, y + cellSize - 4);
-      if (cell.walls.bottom) drawFence(x + 4, y + cellSize, x + cellSize - 4, y + cellSize);
-      if (cell.walls.left && c === 0) drawFence(x, y + 4, x, y + cellSize - 4);
-      if (cell.walls.top && r === 0) drawFence(x + 4, y, x + cellSize - 4, y);
-    }
-  }
-  ctx.restore();
+  return terrainPath;
 }
 
 export function drawDropArrows(

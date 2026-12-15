@@ -1,13 +1,19 @@
 import { createBoardState, hasWallBetween } from '../core/board';
 import type { BoardState, LevelConfig } from '../core/types';
 
-// 从上到下每行向内退的格数。两侧同向形成对称轮廓，反向形成错开的台阶。
+// 每行或每列向内退的格数。两侧同向形成对称轮廓，反向形成错开的台阶。
 const edges = [
   '21000012', '21000000', '00000012', '00111100', '00122100',
   '11110000', '00001111', '21001100', '00110012', '21111000',
   '00011112', '11100111', '11000011', '10100101', '10011001',
   '11001100', '00110011', '32100000', '00000123', '10000001',
   '11100012', '21000111', '00110000', '00001100',
+  // 宽肩、收腰、长阶梯和偏心的双翼。
+  '22100122', '22000022', '22011022', '22110011', '11001122', '21100112',
+  '00222200', '01222210', '00233200', '00133100', '00122200', '00222100',
+  '32211000', '00011223', '22211000', '00011222', '22110000', '00001122',
+  '22001100', '00110022', '00220022', '22002200', '21002211', '11220012',
+  '11222200', '00222211', '22000222', '22200022', '22100221', '12200212',
 ];
 
 function fits(layout: string[], walls?: BoardState): boolean {
@@ -60,34 +66,47 @@ export function shapeLevel(level: LevelConfig, seed: number): LevelConfig {
 
   // 两侧有星光瓶时，保留直落通道，只延伸内侧的凹槽。
   const sideLanes = level.drops?.some(d => d.c === 0 || d.c === cols - 1);
-  const maxCut = sideLanes ? 3 : level.drops || level.difficulty === 'hard' ? 6 : rows + 1;
-  const choices = new Map<string, string[]>();
+  const baseArea = base.join('').replaceAll('#', '').length;
+  // 7×7、7×8、8×8 分别以 38、42、47 格为中心选择轮廓。
+  const target = Math.round(rows * cols * .56) + 11;
+  const choices = new Map<string, { layout: string[]; distance: number }>();
   for (const edge of edges) {
-    for (const reverse of [false, true]) {
-      let cut = 0;
-      const layout = base.map((line, r) => {
-        const cells = [...line];
-        const i = Math.round(r * (edge.length - 1) / (rows - 1));
-        for (const right of [false, true]) {
-          const depth = Number(edge[right && reverse ? edge.length - 1 - i : i]);
-          for (let d = 0; d < depth; d++) {
-            const offset = sideLanes ? 1 : d;
-            const c = right ? cols - 1 - offset : offset;
-            if (locked[r][c]) break;
-            if (cells[c] !== '#') cut++;
-            cells[c] = '#';
-            if (sideLanes) break;
+    for (const vertical of [false, true]) {
+      if (vertical && level.drops) continue;
+      const length = vertical ? cols : rows;
+      const width = vertical ? rows : cols;
+      for (const reverse of [false, true]) {
+        const cells = base.map(line => [...line]);
+        let cut = 0;
+        for (let k = 0; k < length; k++) {
+          const i = Math.round(k * (edge.length - 1) / (length - 1));
+          for (const end of [false, true]) {
+            const depth = Number(edge[end && reverse ? edge.length - 1 - i : i]);
+            for (let d = 0; d < depth; d++) {
+              const offset = sideLanes ? 1 : d;
+              const j = end ? width - 1 - offset : offset;
+              const r = vertical ? j : k;
+              const c = vertical ? k : j;
+              if (locked[r][c]) break;
+              if (cells[r][c] !== '#') cut++;
+              cells[r][c] = '#';
+              if (sideLanes) break;
+            }
           }
         }
-        return cells.join('');
-      });
-      if (cut < (sideLanes ? 2 : 4) || cut > maxCut || !fits(layout, walls)) continue;
-      choices.set(layout.join('/'), layout);
+        if (sideLanes && cut > 3) continue;
+        const layout = cells.map(row => row.join(''));
+        const key = layout.join('/');
+        if (choices.has(key) || !fits(layout, walls)) continue;
+        choices.set(key, { layout, distance: Math.abs(baseArea - cut - target) });
+      }
     }
   }
 
-  const layouts = [...choices.values()];
+  // 在接近目标面积的轮廓中抽取。运送关保留全部出口，允许多留几格。
+  const layouts = [...choices.values()].sort((a, b) => a.distance - b.distance).slice(0, 24);
   if (!layouts.length) return level;
-  const index = ((seed >>> 0) + level.id * 7) % layouts.length;
-  return { ...level, layout: layouts[index] };
+  const candidates = layouts.filter(({ distance }, i) => i < 4 || distance <= 3);
+  const index = ((seed >>> 0) + level.id * 7) % candidates.length;
+  return { ...level, layout: candidates[index].layout };
 }

@@ -354,7 +354,8 @@ button:disabled {
   .isle-name { font-size: 11px; padding: 2px 6px; }
   .chapter { font-size: 14px; gap: 9px; }
   .chapter button { width: 30px; height: 30px; }
-  .depart .ts-btn { padding: 7px 19px; font-size: 15px; }
+  .chapter button::after { inset: -8px; }
+  .depart .ts-btn { min-height: 44px; padding: 7px 19px; font-size: 15px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .mascot { animation: none; }
@@ -376,7 +377,7 @@ button:disabled {
   width: 100%;
   height: 100%;
   display: grid;
-  grid-template-columns: clamp(254px, 27vw, 300px) minmax(0, 1fr);
+  grid-template-columns: clamp(200px, 22vw, 240px) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   align-items: center;
   justify-items: center;
@@ -590,6 +591,7 @@ button:disabled {
   display: flex;
   gap: 10px;
 }
+.stage-quick-btns svg { display: none; }
 
 .stage-quick-btns .ts-btn {
   flex: 1;
@@ -620,9 +622,9 @@ button:disabled {
 
 .canvas-frame {
   position: relative;
-  width: 100%;
-  max-width: 740px;
-  max-height: 740px;
+  width: max(min(360px, 100%), 94%);
+  max-width: 692px;
+  max-height: 692px;
   min-height: 0;
   flex: 1;
 }
@@ -1484,29 +1486,95 @@ button:disabled {
   .level-ribbon { padding: 7px; font-size: 14px; }
 }
 
-/* 横屏手机把工具放到棋盘侧边 */
+/* 横屏时顶部按钮只占两侧，棋盘使用安全区内的全部高度。 */
 @media (min-width: 541px) and (max-height: 555px) {
-  .stage-view { grid-template-columns: min(38vw, 260px) minmax(0, 1fr); padding-top: 60px; }
-  .hud-sidebar { gap: 9px; }
-  .level-ribbon { font-size: 14px; margin: -10px auto 6px; padding: 3px 5px; }
-  .level-panel { padding: 7px 9px; border-radius: 18px; }
-  .moves-box { margin-bottom: 6px; padding: 4px 10px; }
-  .moves-num { font-size: 28px; }
-  .goals-title { display: none; }
-  #hud-goals { gap: 4px; }
-  #hud-goals .goal-chip { flex-direction: row; gap: 3px; justify-content: center; padding: 3px; }
-  #hud-goals img { width: 26px; height: 26px; }
-  .goal-remain { margin: 0; font-size: 14px; }
-  .board-column { flex-direction: row; }
-  .canvas-frame { height: 100%; min-width: 0; }
-  .tools-dock { flex-direction: column; gap: 10px; padding: 8px 5px; }
+  .in-stage .res-pill:first-child, .in-stage .res-pill:last-child { display: none; }
+  .icon-circle { width: 44px; height: 44px; }
+  .icon-circle svg { width: 22px; height: 22px; }
+  .top-actions { gap: 8px; }
+  .isles-heading { filter: none; }
+  .isles-heading h1 {
+    font-size: 34px;
+    color: #fff8ea;
+    background: none;
+    -webkit-text-fill-color: currentColor;
+    text-shadow: 0 2px 0 #7a5233, 0 4px 12px rgba(60, 40, 20, .45);
+  }
+  .stage-view {
+    grid-template-columns: 112px minmax(0, 1fr) 112px;
+    gap: 4px;
+    padding: 0 8px;
+  }
+  .hud-sidebar, .tools-dock {
+    height: 100%;
+    justify-content: center;
+    padding: 53px 0 6px;
+    gap: clamp(8px, 2.3vh, 11px);
+  }
+  .level-ribbon { font-size: 14px; margin: -10px auto 6px; padding: 3px; }
+  .level-panel { padding: 6px; border-radius: 18px; }
+  .moves-box { margin-bottom: 4px; padding: 3px 7px; justify-content: center; gap: 7px; }
+  .moves-num { font-size: 32px; }
+  .moves-label { font-size: 11px; white-space: nowrap; }
+  .moves-label span, .score-label, .goals-title { display: none; }
+  .level-panel:has(#move-gift:not([hidden])) .level-ribbon { width: 100%; padding-right: 28px; font-size: 12px; }
+  #move-gift { position: absolute; top: -10px; right: -6px; width: 44px; padding-left: 8px; }
+  #hud-goals { gap: 0; }
+  #hud-goals .goal-chip { flex-basis: 33%; padding: 1px; }
+  #hud-goals img { width: 28px; height: 28px; }
+  #hud-goals .goal-remain { margin: 0; font-size: 14px; }
+  .stage-banner {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    min-height: 0;
+    font-size: 12px;
+    line-height: 1.43;
+    padding: 6px;
+  }
+  .stage-banner.idle, .stage-quick-btns span { display: none; }
+  .stage-quick-btns { justify-content: space-between; }
+  .stage-quick-btns .ts-btn { flex: none; width: 50px; height: 46px; padding: 0; }
+  .stage-quick-btns svg {
+    display: block;
+    width: 24px;
+    height: 24px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .board-column { display: contents; }
+  /* 两侧各留 28px，避免窄屏时第一排木片被右上角按钮遮住。 */
+  .canvas-frame { width: calc(100% - 56px); height: 100%; min-width: 0; }
+  .tools-dock { flex-direction: column; justify-self: end; width: 76px; padding-top: 64px; }
+  .tool-slot { width: 64px; height: 56px; min-height: 44px; justify-content: center; padding: 0; }
   .tool-slot .tool-name { display: none; }
+  .tool-slot > img { width: 39px; height: 39px; }
+  .tool-slot .tool-count { position: absolute; top: -7px; right: -6px; height: 22px; min-width: 22px; padding-inline: 4px; }
+  .tool-slot .tool-count.buy { font-size: 11px; }
+  .tool-slot:has(.buy) > img { margin-top: 8px; }
+  .modal-card:has(.guide-grid) {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    max-height: calc(100% - 37px);
+    overflow: hidden;
+  }
+  .guide-grid {
+    margin: 0;
+    overflow-y: auto;
+    padding-bottom: 12px;
+    mask-image: linear-gradient(#000 calc(100% - 16px), transparent);
+  }
 }
-@media (min-width: 541px) and (max-height: 360px) {
-  .level-panel { padding: 4px; }
-  .level-ribbon { margin-bottom: 4px; }
-  .moves-box { padding: 2px 8px; margin-bottom: 3px; }
-  .stage-banner { min-height: 0; padding: 3px 6px; }
-  .tools-dock { padding: 7px 4px; gap: 6px; }
-  .tool-slot { padding: 3px; gap: 3px; }
+@media (min-width: 541px) and (max-height: 379px) {
+  .hud-sidebar, .tools-dock { gap: 7px; }
+  .level-ribbon { margin: -7px auto 5px; padding: 3px; }
+  .moves-box { padding-block: 2px; margin-bottom: 4px; }
+  .stage-banner { padding-block: 4px; }
+  .modal-card:has(.guide-grid) { padding: 12px; }
+  .modal-card:has(.guide-grid) .modal-sub { font-size: 13px; margin-bottom: 6px; }
+  .guide-grid + .modal-actions { margin-top: 6px; }
 }

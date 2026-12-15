@@ -6,26 +6,26 @@ const root = process.cwd()
 const project = createRequire(join(root,'package.json'))
 const esbuild = createRequire(project.resolve('vite'))('esbuild')
 const cases = [
- ['星星盒 + 火箭', '同时清除三行和三列', 'bomb', 'rocket_h'],
- ['双飞机 · 三机编队', '三架飞机分别飞向木箱', 'copter', 'copter'],
- ['小飞机 + 星星盒', '飞抵木箱后打开星星盒', 'copter', 'bomb'],
- ['小飞机 + 火箭', '飞抵木箱后发射火箭', 'copter', 'rocket_h'],
- ['双彩虹球', '两球相遇，彩虹光浪扫过整个棋盘', 'rainbow', 'rainbow'],
- ['双星星盒', '清除中心周围 7 × 7 的区域', 'bomb', 'bomb'],
+ ['炸弹 + 火箭', '同时清除三行和三列', 'bomb', 'rocket_h'],
+ ['双回旋镖', '两枚交换，三枚回旋镖分别飞向木箱', 'copter', 'copter'],
+ ['回旋镖 + 炸弹', '命中木箱，在落点引爆炸弹', 'copter', 'bomb'],
+ ['回旋镖 + 火箭', '命中木箱，在落点发射火箭', 'copter', 'rocket_h'],
+ ['双迪斯科球', '两球相遇，旋转的彩色激光扫过整个棋盘', 'rainbow', 'rainbow'],
+ ['双炸弹', '清除中心周围 7 × 7 的区域', 'bomb', 'bomb'],
  ['双火箭', '横向与纵向同时发射', 'rocket_h', 'rocket_v'],
- ['彩虹球 + 火箭', '最多 5 枚火箭同时发射', 'rainbow', 'rocket_h'],
- ['彩虹球 + 星星盒', '最多 3 个星星盒同时打开', 'rainbow', 'bomb'],
- ['彩虹球 + 小飞机', '最多 7 架小飞机同时起飞', 'rainbow', 'copter'],
- ['合成小飞机', '四个红方块拼出 2 × 2，再点飞机', 'copter'],
+ ['迪斯科球 + 火箭', '最多 6 枚火箭同时发射', 'rainbow', 'rocket_h'],
+ ['迪斯科球 + 炸弹', '最多 4 枚炸弹同时引爆', 'rainbow', 'bomb'],
+ ['迪斯科球 + 回旋镖', '最多 9 枚回旋镖同时飞出', 'rainbow', 'copter'],
+ ['合成回旋镖', '四个红方块拼成 2 × 2，再轻点回旋镖', 'copter'],
  ['木槌 · 单格', '挥落木槌，敲击单个木箱', 'hammer'],
  ['滚筒 · 整行', '从左向右刷过一整行', 'row'],
  ['砝码 · 整列', '从上向下清除一整列', 'column'],
  ['陀螺 · 重排', '陀螺旋转，带动棋子重新排列', 'shuffle'],
  ['普通消除', '红方块向下交换，消去一组三连', 'animal:0'],
  ['铺浅色木地板', '火箭扫过木地板，沿整行铺开', 'carpet'],
- ['小飞机 · 单格命中', '飞越棋子，只敲一次右上方木箱', 'copter'],
- ['彩虹球 · 单点', '飞星依次点亮同色木片，一起消除', 'rainbow'],
- ['超级彩虹球 · 指定颜色', '与相邻木片交换，清除指定颜色', 'super_rainbow'],
+ ['回旋镖 · 单格命中', '越过木片，只击中右上方的木箱一次', 'copter'],
+ ['迪斯科球 · 单点', '旋转发射激光，依次清除同色木片', 'rainbow'],
+ ['超级迪斯科球 · 指定颜色', '与相邻木片交换，清除指定颜色', 'super_rainbow'],
 ]
 const data = {exports:{}}
 new Function('module',bundle(`
@@ -33,7 +33,7 @@ import { LEVELS } from './src/levels/levels'
 import { shapeLevel } from './src/levels/shape'
 export const comboLevel={id:5,name:'木制道具',rows:8,cols:8,colors:[0,1,2,3,4],moves:20,
  layout:['##....##','#......#','........','........','........','........','#......#','##....##']}
-export const planeLevel=shapeLevel(LEVELS[6],777)`,'node'))(data)
+export const planeLevel=shapeLevel(LEVELS[6],3327)`,'node'))(data)
 const scenes = `
 import { initLevel, performSwap, performTapPower, useLineTool, useHammerTool, useShuffleTool } from './src/core/engine'
 const comboLevel = ${JSON.stringify(data.exports.comboLevel)}
@@ -70,7 +70,7 @@ function prepare(index) {
    goals:[{type:'crate',target:0}],
    presetPieces: tool ? [] : [{...a,kind:'power',power:first},...(second?[{...b,kind:'power',power:second}]:[])]
  }
- const state=initLevel(level,{seed:plane ? 777 : 308})
+ const state=initLevel(level,{seed:plane ? 3327 : 308})
  const act=()=>ball&&!second&&first==='rainbow'?performTapPower(state,a):tool==='hammer'?useHammerTool(state,a):tool==='shuffle'?useShuffleTool(state):tool?useLineTool(state,a,tool==='row'?'h':'v'):performSwap(state,a,b)
  return {title,detail,first,second,plane,tool,state,a,b,act}
 }
@@ -78,6 +78,7 @@ const tapPlane=state=>performTapPower(state,{r:6,c:1})
 `
 function bundle(contents,platform) {
  return esbuild.buildSync({stdin:{contents,resolveDir:root,loader:'ts'},platform,
+ alias:{phaser:'phaser/dist/phaser.esm.js'},
  format:platform==='node'?'cjs':'iife',minify:true,charset:'utf8',target:'es2020',bundle:true,
  loader:{'.webp':'dataurl','.wav':'dataurl'},write:false,legalComments:'none'}).outputFiles[0].text
 }
@@ -92,7 +93,7 @@ for(let i=0;i<cases.length;i++) {
  if(i>=7 && i<=9) {
    const zaps=result.events.filter(e=>e.type==='rainbow_zap')
    assert.equal(zaps.length,1)
-   assert.equal(zaps[0].createdPowers.length,[5,3,7][i-7])
+   assert.equal(zaps[0].createdPowers.length,[6,4,9][i-7])
  }
  if(scene.plane) {
    assert(result.events.some(e=>e.type==='match_merge' && e.created.power==='copter' && e.cells.length===4))
@@ -125,7 +126,7 @@ for(let i=0;i<cases.length;i++) {
  }
 }
 const code = bundle(scenes+`
-import { BoardCanvas } from './src/render/boardCanvas'
+import { GameBoard } from './src/render/playScene'
 import { loadToys, getSpriteDataUrl } from './src/render/sprites'
 import { sfx } from './src/audio/sfx'
 const el=id=>document.getElementById(id)
@@ -149,13 +150,11 @@ async function play() {
     icon.src=getSpriteDataUrl(key==='animal:0'||key==='carpet' ? key : (tool ? 'tool:' : 'power:')+key)
     icons.append(icon)
  }
- const canvas=document.createElement('canvas')
- canvas.setAttribute('aria-label',title)
- stage.replaceChildren(canvas)
- const view=board=new BoardCanvas(canvas,{onTapCell(){},onSwapAttempt(){}})
+ const view=board=new GameBoard(stage,{onTapCell(){},onSwapAttempt(){}})
+ stage.querySelector('canvas').setAttribute('aria-label',title)
  view.syncFromState(state)
  view.setBusy(true)
- if(tool!=='shuffle')view.setHint([a,b])
+ if(tool!=='shuffle')view.setHint([a,first==='rainbow' && !second ? a : b])
  await wait(640)
  if(signal.aborted)return
  const exchange=plane ? structuredClone(state) : null
@@ -186,12 +185,12 @@ async function start(){
  cases.forEach(([name],i)=>{
    if([0,10,11,15,18].includes(i)){
     group=document.createElement('optgroup')
-    group.label=i===0?'组合技':i===10?'合成与触发':i===11?'手动工具':i===15?'棋盘细节':'彩虹球'
+    group.label=i===0?'组合技':i===10?'合成与触发':i===11?'手动工具':i===15?'棋盘细节':'迪斯科球'
     choose.append(group)
    }
    group.append(new Option(name,String(i)))
  })
- const selected=Number(new URLSearchParams(location.search).get('scene'))
+ const selected=Number(new URLSearchParams(location.search).get('scene') ?? 18)
  choose.value=String(cases[selected]?selected:0)
  choose.onchange=play
  el('replay').onclick=play
@@ -257,9 +256,10 @@ aside{width:clamp(242px,31vw,340px);padding:18px 13px;gap:16px}
 <button id="next" aria-label="下一个"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
 <button id="sound" aria-pressed="false" aria-label="开启音效"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-5v16l-5-5H4Z"/><path class="muted" d="m17 10 5 5m0-5-5 5"/><path class="loud" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button>
 </div></aside></main>
-<script>${code.replace(/<\/script/gi,'<\\/script')}</script>
+<script>${fs.readFileSync(join(root,'scripts/engine-license.txt'),'utf8')}${code.replace(/<\/script/gi,'<\\/script')}</script>
 </body></html>`
 const out=join(root,'dist','toys.html')
-assert(!html.includes('localStorage')&&!html.includes('/Users/'))
+// Phaser probes localStorage.getItem availability. The demo must never load or write a player profile.
+assert(!/cloudpop_isles_v3|cloudpop_township_profile_v2|localStorage\.(setItem|removeItem|clear)/.test(html)&&!html.includes('/Users/'))
 fs.writeFileSync(out,html)
 console.log(out,fs.statSync(out).size)

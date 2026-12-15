@@ -48,11 +48,11 @@ export const LEVELS: LevelConfig[] = [
     rewardCoins: 80,
   },
 
-  // 第 2 关：花园试飞
+  // 第 2 关：花园回旋
   {
     id: 2,
-    name: '花园试飞',
-    subtitle: '在木箱旁消除，或用小飞机逐个击破。',
+    name: '花园回旋',
+    subtitle: '在木箱旁消除，或用回旋镖逐个击破。',
     difficulty: 'normal',
     rows: 7,
     cols: 7,
@@ -78,7 +78,7 @@ export const LEVELS: LevelConfig[] = [
     presetPieces: [{ r: 3, c: 3, kind: 'power', power: 'copter' }],
     goals: [{ type: 'crate', target: 0 }],
     tutorial: {
-      text: '同色木片拼成 2×2 方阵，合成小飞机。点击起飞，只打击落点那一格。',
+      text: '同色拼成 2×2，轻点回旋镖，自动命中一格。',
     },
     rewardCoins: 90,
   },
@@ -119,7 +119,7 @@ export const LEVELS: LevelConfig[] = [
       { type: 'animal', color: 2, target: 24 },
     ],
     tutorial: {
-      text: '交换中间的星星盒和火箭，一次扫过三行三列。',
+      text: '交换中间的炸弹和火箭，一次扫过三行三列。',
       arrow: [{ r: 3, c: 3 }, { r: 3, c: 4 }],
     },
     rewardCoins: 100,
@@ -155,7 +155,7 @@ export const LEVELS: LevelConfig[] = [
     ],
     goals: [{ type: 'carpet', target: 0 }],
     tutorial: {
-      text: '消除或道具效果碰到木地板，覆盖的格子都会铺上地板。',
+      text: '消除或道具碰到地板，就会铺满命中的格子。',
     },
     rewardCoins: 100,
   },
@@ -164,7 +164,7 @@ export const LEVELS: LevelConfig[] = [
   {
     id: 5,
     name: '庭院寻色',
-    subtitle: '收集红方块和蓝三角，各 22 个。',
+    subtitle: '红方块和蓝三角各收集 22 个。木栅栏挡住换位和连线，火箭能穿过。',
     difficulty: 'normal',
     rows: 8,
     cols: 8,
@@ -179,6 +179,10 @@ export const LEVELS: LevelConfig[] = [
       '........',
       '........',
       '#......#',
+    ],
+    walls: [
+      { r: 2, c: 2, side: 'right' },
+      { r: 3, c: 2, side: 'right' },
     ],
     presetPieces: [
       { r: 3, c: 3, kind: 'power', power: 'copter' },
@@ -199,7 +203,7 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'normal',
     rows: 8,
     cols: 8,
-    moves: 22,
+    moves: 20,
     colors: [0, 1, 2, 3],
     layout: [
       '........',
@@ -226,7 +230,7 @@ export const LEVELS: LevelConfig[] = [
       { type: 'animal', color: 0, target: 18 },
     ],
     tutorial: {
-      text: '冻住的木片不能拖动，仍能凑三连。厚冰要打两次。',
+      text: '冰里木片能三连，不能拖。厚冰要打两次。',
     },
     rewardCoins: 110,
   },
@@ -302,7 +306,7 @@ export const LEVELS: LevelConfig[] = [
     ],
     goals: [{ type: 'drop', dropType: 'milk', target: 2 }],
     tutorial: {
-      text: '星光瓶不能直接消除。清掉下方的木箱和木片，让瓶子落到出口。',
+      text: '清掉瓶子下方的木箱和木片，让星光瓶落到出口。',
     },
     rewardCoins: 120,
   },
@@ -315,7 +319,7 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'normal',
     rows: 8,
     cols: 8,
-    moves: 22,
+    moves: 24,
     colors: [0, 1, 2, 3, 4],
     layout: [
       '........',
@@ -326,6 +330,12 @@ export const LEVELS: LevelConfig[] = [
       '........',
       '........',
       '........',
+    ],
+    walls: [
+      { r: 2, c: 1, side: 'right' },
+      { r: 3, c: 1, side: 'right' },
+      { r: 4, c: 5, side: 'right' },
+      { r: 5, c: 5, side: 'right' },
     ],
     honey: [
       { r: 1, c: 1 },
@@ -342,7 +352,7 @@ export const LEVELS: LevelConfig[] = [
       { type: 'animal', color: 1, target: 24 },
     ],
     tutorial: {
-      text: '交换彩虹球和小飞机，派出一队飞机优先清理蜂蜜。',
+      text: '交换迪斯科球和回旋镖，成批飞出清理蜂蜜。',
     },
     rewardCoins: 130,
   },
@@ -355,7 +365,7 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'hard',
     rows: 8,
     cols: 8,
-    moves: 22,
+    moves: 26,
     colors: [0, 1, 2, 3],
     layout: [
       '........',
@@ -396,7 +406,7 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'normal',
     rows: 8,
     cols: 7,
-    moves: 24,
+    moves: 27,
     colors: [0, 1, 2, 3],
     layout: [
       'SSSSSSS',
@@ -474,11 +484,11 @@ export const LEVELS: LevelConfig[] = [
   {
     id: 13,
     name: '木亭初霜',
-    subtitle: '打碎中央木箱，再用星星盒清掉四周的冰晶。',
+    subtitle: '打碎中央木箱，再用炸弹清掉四周的冰晶。',
     difficulty: 'normal',
     rows: 8,
     cols: 8,
-    moves: 26,
+    moves: 28,
     colors: [0, 1, 2, 3, 4],
     layout: [
       '........',
@@ -525,7 +535,7 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'normal',
     rows: 8,
     cols: 8,
-    moves: 25,
+    moves: 23,
     colors: [0, 1, 2, 3],
     layout: [
       '#......#',
@@ -536,6 +546,10 @@ export const LEVELS: LevelConfig[] = [
       '........',
       '........',
       '#......#',
+    ],
+    walls: [
+      { r: 2, c: 2, side: 'right' },
+      { r: 5, c: 4, side: 'right' },
     ],
     carpet: [
       { r: 3, c: 3 },
@@ -564,7 +578,7 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'hard',
     rows: 9,
     cols: 7,
-    moves: 30,
+    moves: 33,
     colors: [0, 1, 2, 3],
     layout: [
       'SSSSSSS',
@@ -583,17 +597,17 @@ export const LEVELS: LevelConfig[] = [
       { r: 0, c: 6, dropType: 'milk' },
     ],
     crates: [
-      { r: 2, c: 2, hp: 2 },
-      { r: 2, c: 3, hp: 3 },
-      { r: 2, c: 4, hp: 2 },
-      { r: 5, c: 2, hp: 2 },
-      { r: 5, c: 3, hp: 2 },
-      { r: 5, c: 4, hp: 2 },
+      { r: 2, c: 2, hp: 1 },
+      { r: 2, c: 3, hp: 2 },
+      { r: 2, c: 4, hp: 1 },
+      { r: 5, c: 2, hp: 1 },
+      { r: 5, c: 3, hp: 1 },
+      { r: 5, c: 4, hp: 1 },
     ],
     ice: [
-      { r: 7, c: 2, hp: 2 },
+      { r: 7, c: 2, hp: 1 },
       { r: 7, c: 3, hp: 1 },
-      { r: 7, c: 4, hp: 2 },
+      { r: 7, c: 4, hp: 1 },
     ],
     goals: [
       { type: 'drop', dropType: 'milk', target: 3 },
@@ -606,12 +620,12 @@ export const LEVELS: LevelConfig[] = [
   {
     id: 16,
     name: '街灯初亮',
-    subtitle: '交换两颗彩虹球，再瞄准街角残留的云团。',
+    subtitle: '交换两颗迪斯科球，再瞄准街角残留的云团。',
     difficulty: 'normal',
     rows: 8,
     cols: 8,
     moves: 22,
-    colors: [0, 1, 2, 3, 4],
+    colors: [0, 1, 2, 3],
     layout: [
       '........',
       '........',
@@ -621,6 +635,10 @@ export const LEVELS: LevelConfig[] = [
       '........',
       '........',
       '........',
+    ],
+    walls: [
+      { r: 2, c: 1, side: 'right' },
+      { r: 3, c: 1, side: 'right' },
     ],
     clouds: [
       { r: 0, c: 0, hp: 2 },
@@ -638,8 +656,8 @@ export const LEVELS: LevelConfig[] = [
     ],
     goals: [
       { type: 'cloud', target: 0 },
-      { type: 'animal', color: 0, target: 32 },
-      { type: 'animal', color: 2, target: 32 },
+      { type: 'animal', color: 0, target: 27 },
+      { type: 'animal', color: 2, target: 27 },
     ],
     rewardCoins: 140,
   },
@@ -648,11 +666,11 @@ export const LEVELS: LevelConfig[] = [
   {
     id: 17,
     name: '冰上橡果',
-    subtitle: '打碎所有冰晶，将两颗金橡果送到出口。',
+    subtitle: '打碎 5 块冰晶，将两颗金橡果送到出口。',
     difficulty: 'normal',
     rows: 8,
     cols: 8,
-    moves: 29,
+    moves: 33,
     colors: [0, 1, 2, 3, 4],
     layout: [
       'SSSSSSSS',
@@ -678,7 +696,7 @@ export const LEVELS: LevelConfig[] = [
     ],
     goals: [
       { type: 'drop', dropType: 'acorn', target: 2 },
-      { type: 'ice', target: 0 },
+      { type: 'ice', target: 5 },
     ],
     rewardCoins: 160,
   },
@@ -687,41 +705,41 @@ export const LEVELS: LevelConfig[] = [
   {
     id: 18,
     name: '蜂蜜仓库',
-    subtitle: '用星星盒打击木箱，别让蜂蜜蔓延。',
+    subtitle: '用炸弹清掉木箱，别让蜂蜜蔓延。',
     difficulty: 'hard',
     rows: 9,
-    cols: 9,
-    moves: 26,
+    cols: 7,
+    moves: 29,
     colors: [0, 1, 2, 3, 4],
     layout: [
-      '#.......#',
-      '.........',
-      '.........',
-      '.........',
-      '.........',
-      '.........',
-      '.........',
-      '.........',
-      '#.......#',
+      '#.....#',
+      '.......',
+      '.......',
+      '.......',
+      '.......',
+      '.......',
+      '.......',
+      '.......',
+      '#.....#',
     ],
     crates: [
-      { r: 3, c: 3, hp: 3 },
+      { r: 3, c: 2, hp: 3 },
+      { r: 3, c: 3, hp: 2 },
       { r: 3, c: 4, hp: 3 },
-      { r: 3, c: 5, hp: 3 },
-      { r: 4, c: 3, hp: 3 },
-      { r: 4, c: 5, hp: 3 },
-      { r: 5, c: 3, hp: 3 },
+      { r: 4, c: 2, hp: 2 },
+      { r: 4, c: 4, hp: 2 },
+      { r: 5, c: 2, hp: 3 },
+      { r: 5, c: 3, hp: 2 },
       { r: 5, c: 4, hp: 3 },
-      { r: 5, c: 5, hp: 3 },
     ],
     honey: [
-      { r: 4, c: 4 },
-      { r: 1, c: 4 },
-      { r: 7, c: 4 },
+      { r: 4, c: 3 },
+      { r: 1, c: 3 },
+      { r: 7, c: 3 },
     ],
     presetPieces: [
-      { r: 2, c: 4, kind: 'power', power: 'bomb' },
-      { r: 6, c: 4, kind: 'power', power: 'bomb' },
+      { r: 2, c: 3, kind: 'power', power: 'bomb' },
+      { r: 6, c: 3, kind: 'power', power: 'bomb' },
     ],
     goals: [
       { type: 'crate', target: 0 },
@@ -734,11 +752,11 @@ export const LEVELS: LevelConfig[] = [
   {
     id: 19,
     name: '双塔长桥',
-    subtitle: '横向火箭能穿过缺口，小飞机能打到角落。',
+    subtitle: '横向火箭能穿过缺口，回旋镖能打到角落。',
     difficulty: 'hard',
     rows: 8,
     cols: 9,
-    moves: 30,
+    moves: 35,
     colors: [0, 1, 2, 3, 4],
     layout: [
       '....#....',
@@ -775,7 +793,7 @@ export const LEVELS: LevelConfig[] = [
       { r: 4, c: 6, hp: 2 },
     ],
     goals: [
-      { type: 'crate', target: 0 },
+      { type: 'crate', target: 5 },
       { type: 'cloud', target: 0 },
       { type: 'ice', target: 0 },
     ],
@@ -788,44 +806,43 @@ export const LEVELS: LevelConfig[] = [
     name: '点亮橱窗',
     subtitle: '清掉蜂蜜和木箱，送出两个星光瓶，点亮橱窗。',
     difficulty: 'super_hard',
-    rows: 9,
-    cols: 9,
+    rows: 8,
+    cols: 7,
     moves: 30,
-    colors: [0, 1, 2, 3, 4],
+    colors: [0, 1, 2, 3],
     layout: [
-      'SSSSSSSSS',
-      '.........',
-      '.........',
-      '.........',
-      '....#....',
-      '.........',
-      '.........',
-      '.........',
-      'EEEEEEEEE',
+      'SSSSSSS',
+      '.......',
+      '.......',
+      '.......',
+      '...#...',
+      '.......',
+      '.......',
+      'EEEEEEE',
     ],
     drops: [
-      { r: 0, c: 2, dropType: 'milk' },
-      { r: 0, c: 6, dropType: 'milk' },
+      { r: 0, c: 1, dropType: 'milk' },
+      { r: 0, c: 5, dropType: 'milk' },
     ],
     carpet: [
-      { r: 2, c: 4 },
-      { r: 6, c: 4 },
+      { r: 2, c: 3 },
+      { r: 6, c: 3 },
     ],
     crates: [
-      { r: 3, c: 2, hp: 2 },
-      { r: 3, c: 6, hp: 2 },
-      { r: 5, c: 2, hp: 3 },
-      { r: 5, c: 6, hp: 3 },
-      { r: 6, c: 3, hp: 2 },
-      { r: 6, c: 5, hp: 2 },
+      { r: 3, c: 1, hp: 2 },
+      { r: 3, c: 5, hp: 2 },
+      { r: 5, c: 1, hp: 3 },
+      { r: 5, c: 5, hp: 3 },
+      { r: 6, c: 2, hp: 2 },
+      { r: 6, c: 4, hp: 2 },
     ],
     honey: [
-      { r: 4, c: 1 },
-      { r: 4, c: 7 },
+      { r: 4, c: 2 },
+      { r: 4, c: 4 },
     ],
     presetPieces: [
-      { r: 1, c: 4, kind: 'power', power: 'rainbow' },
-      { r: 7, c: 4, kind: 'power', power: 'copter' },
+      { r: 1, c: 3, kind: 'power', power: 'rainbow' },
+      { r: 1, c: 2, kind: 'power', power: 'copter' },
     ],
     goals: [
       { type: 'drop', dropType: 'milk', target: 2 },
@@ -845,31 +862,38 @@ export function getLevelById(id: number): LevelConfig {
   const finale = id % 5 === 0;
   const rng = { rngState: Math.imul(id, 0x9e3779b1) };
   const pick = (n: number) => Math.floor(nextRandom(rng) * n);
-  const size = 8 + pick(2);
+  const rows = 7 + pick(2);
+  const cols = tier >= 2 && rows === 7 ? 8 : 7 + pick(2);
   const colors: LevelConfig['colors'] = [0, 1, 2, 3, 4];
   const color = colors[pick(colors.length)];
-  const target = 26 + tier * 2 + pick(4);
+  const target = 21 + tier + pick(4);
   const chapter = Math.floor(index / 5);
   const theme = (index % 5 + chapter) % 5;
   const level: LevelConfig = {
     id,
     name: ['风铃', '水岸', '枫叶', '雪夜'][chapter % 4] + ['邮局', '糖铺', '车站', '小径', '货栈'][theme],
     difficulty: finale ? 'super_hard' : id % 5 === 3 || (tier >= 3 && id % 5 === 4) ? 'hard' : 'normal',
-    rows: size, cols: size, layout: Array(size).fill('.'.repeat(size)),
-    moves: [28, 28, 30, 33, 32][theme] - Math.floor(tier / 2) - Number(finale),
+    rows, cols, layout: Array(rows).fill('.'.repeat(cols)),
+    moves: [28, 27, 29, 35, 34][theme] - Math.floor(tier / 3) - (finale ? 3 : 0),
     colors,
     goals: [{ type: 'animal', color, target }],
     rewardCoins: 150 + tier * 10 + (finale ? 50 : 0),
   };
 
+  // 回放中难以过关的关卡单独调整，备战页和实战使用同一份配置。
+  if ([115, 120, 126, 140, 156, 165, 177, 265, 315, 777, 100005].includes(id)) {
+    level.goals[0].target = Math.floor(target * .85);
+    if (![156, 777, 100005].includes(id)) level.moves += 2;
+  }
+
   // 半盘选点，再绕中心旋转成对放置，留出两侧供轮廓变化。
   const slots: Pos[] = [];
-  for (let r = 1; r < Math.floor(size / 2); r++) {
-    for (let c = 1; c < size - 1; c++) slots.push({ r, c });
+  for (let r = 1; r < Math.floor(rows / 2); r++) {
+    for (let c = 1; c < cols - 1; c++) slots.push({ r, c });
   }
   const pairs = (count: number) => Array.from({ length: count }, () => {
     const [p] = slots.splice(pick(slots.length), 1);
-    return [p, { r: size - 1 - p.r, c: size - 1 - p.c }];
+    return [p, { r: rows - 1 - p.r, c: cols - 1 - p.c }];
   }).flat();
   const obstacles = pairs(3 + Math.floor(tier / 3)).map((p, i) =>
     ({ ...p, hp: i < 4 ? 2 as const : 1 as const }));
@@ -887,13 +911,19 @@ export function getLevelById(id: number): LevelConfig {
     level.carpet = pairs(4);
     level.goals.push({ type: 'carpet', target: 0 });
   } else if (theme === 4) {
-    const c = 2 + pick(2);
-    level.drops = [c, size - 1 - c].map(c => ({ r: 0, c, dropType: 'acorn' }));
+    const c = 1 + pick(Math.floor(cols / 2) - 1);
+    level.drops = [c, cols - 1 - c].map(c => ({ r: 0, c, dropType: 'acorn' }));
     level.goals.push({ type: 'drop', dropType: 'acorn', target: 2 });
   } else if (finale || tier >= 2) {
-    level.goals.push({ type: 'animal', color: colors[(color + 1 + pick(4)) % 5], target: 18 + tier * 2 });
+    level.goals.push({ type: 'animal', color: colors[(color + 1 + pick(4)) % 5], target: 14 + tier });
   }
-  level.subtitle = ['在箱子旁凑三连', '用小飞机追击角落的云团', '让冰里的木片参与三连',
+  // 隔几关放一小段竖栅栏，左右错开，避开护送关的落物路线。
+  if (!level.drops && id % 3 === 0) {
+    const c = pick(2) ? 1 : cols - 3;
+    const r = Math.floor(rows / 2) - pick(2);
+    level.walls = [{ r, c, side: 'right' }, { r: r + 1, c, side: 'right' }];
+  }
+  level.subtitle = ['在箱子旁凑三连', '用回旋镖击散角落的云团', '让冰里的木片参与三连',
     '从木地板上发起消除', '优先打通金橡果下方的通道'][theme] + '，同时收集' + COLOR_NAMES[color] + '。';
   return level;
 }

@@ -1,11 +1,11 @@
 import type { ToolType } from '../core/types';
 import scoreUrl from './pocket.wav';
 
-// 音库中的起点和时长（秒）。前四段为降三个半音的 A，其余为 C 和它的单独乐器声部。
+// 音库中的起点和时长（秒）。消除和激光的静音尾段不占用并发声道。
 const cues = {
-  swap: [0, .62], match: [.7, .68], second: [1.4, .415], third: [1.85, .65],
+  swap: [0, .18], match: [.7, .31], second: [1.4, .31], third: [1.85, .31],
   pickup: [2.5, .55], rise: [3.1, 1.09], release: [4.2, 1.2], win: [5.4, 2.698],
-  chime: [8.1, .42], resolve: [8.55, .57], strings: [9.15, 1.6],
+  laser: [8.1, .32], resolve: [8.55, .57], spin: [9.15, 1.6],
 } as const;
 
 /** 短音在首次使用时合成到同一个单声道缓冲区，各层共用一条回放声道。 */
@@ -61,11 +61,6 @@ class Clip {
   bubble(hz: number, gain: number, delay = 0): void {
     this.tone(hz * 0.48, 0.094, gain, delay, hz);
     this.tone(hz, 0.05, gain * 0.28, delay, hz * 1.85);
-  }
-
-  glass(hz: number, gain: number, delay = 0): void {
-    this.tone(hz, 0.28, gain, delay);
-    this.tone(hz * 2.34, 0.09, gain * 0.18, delay);
   }
 
   // 只压低超过上限的音量。六个声道同时达到峰值也留有余量。
@@ -162,11 +157,13 @@ class SoundEngine {
     return voice;
   }
 
-  private music(cue: Exclude<keyof typeof cues, 'strings'>, semitones = 0): void {
+  private music(cue: Exclude<keyof typeof cues, 'spin'>, semitones = 0): void {
     const ctx = this.ensure();
     if (!ctx || !this.output || !this.score) return;
     const key = cue === 'second' || cue === 'third' ? 'match' : cue;
-    if (ctx.currentTime - (this.last.get(key) ?? -Infinity) < .065) return;
+    // 多枚火箭同时扫过时，同一拍内只播一次消除声。
+    const gap = key === 'match' ? .105 : .065;
+    if (ctx.currentTime - (this.last.get(key) ?? -Infinity) < gap) return;
     this.last.set(key, ctx.currentTime);
     const voice = this.voice(ctx, this.score, this.output);
     voice.playbackRate.value = 2 ** (semitones / 12);
@@ -218,9 +215,9 @@ class SoundEngine {
 
   public powerCreate(): void {
     this.play('create', 0.37, s => {
-      s.bubble(660, 0.13);
-      s.glass(587, 0.085, 0.036);
-      s.glass(880, 0.077, 0.086);
+      s.bubble(445, 0.115);
+      s.air(910, 0.31, 0.32, 0, 0.06);
+      s.bubble(534, 0.076, 0.07);
     });
   }
 
@@ -234,9 +231,9 @@ class SoundEngine {
 
   public iceBreak(): void {
     this.play('ice', 0.34, s => {
-      s.air(3100, 0.095, 0.16);
-      s.glass(1175, 0.058);
-      s.glass(932, 0.048, 0.047);
+      s.air(1950, 0.12, 0.23);
+      s.air(1240, 0.22, 0.22, 0.046);
+      s.tone(625, 0.125, 0.057, 0.025, 265);
     });
   }
 
@@ -252,24 +249,20 @@ class SoundEngine {
 
   public bomb(): void {
     this.play('bomb', 0.41, s => {
-      s.wood(448, 0.09);
-      s.wood(192, 0.13, 0.035);
-      s.air(1040, 0.27, 0.4, 0.035, 0.04);
-      s.bubble(523, 0.082, 0.056);
-      s.glass(784, 0.066, 0.084);
-      s.glass(1047, 0.055, 0.124);
+      s.tone(272, .28, .14, 0, 74);
+      s.air(1340, .19, .57, .006, .012);
+      s.air(680, .34, .55, .045, .042);
+      s.tone(143, .31, .09, .07, 67);
     });
   }
 
-  public copter(): void {
-    this.play('copter', 0.49, s => {
-      // 叶片转快时敲击逐渐变密、变轻，掠过后只剩气流和下滑的尾音。
-      [0, 0.075, 0.137, 0.188, 0.23, 0.265, 0.294, 0.32].forEach((t, i) => {
-        s.wood(196 + 23 * i, 0.094 - 0.007 * i, t);
-        s.air(740 + 100 * i, 0.074, 0.25, t, 0.013);
+  public boomerang(): void {
+    this.play('boomerang', .68, s => {
+      // 翼尖掠过的风声，随回旋逐渐变密、变轻。
+      s.air(780, .57, .33, .01, .095);
+      [.028, .216, .366, .487].forEach((t, i) => {
+        s.air(1280 - i * 115, .19, .46 - i * .046, t, .05);
       });
-      s.air(1350, 0.33, 0.49, 0.15, 0.085);
-      s.tone(560, 0.19, 0.052, 0.295, 280);
     });
   }
 
@@ -277,7 +270,7 @@ class SoundEngine {
     this.music('pickup');
   }
 
-  // 每颗球独立维持弦乐，按实际消除时间收尾。并发的另一手不会切断它。
+  // 每颗镜球独立维持旋转底音，最后一束激光命中后再淡出。
   public rainbowStart(): (cancelled: boolean) => void {
     const ctx = this.ensure();
     if (!ctx || !this.output || !this.score) return () => {};
@@ -286,27 +279,26 @@ class SoundEngine {
     gain.connect(this.output);
     gain.gain.setValueAtTime(0, ctx.currentTime);
     gain.gain.linearRampToValueAtTime(1, ctx.currentTime + .22);
-    const strings = this.voice(ctx, this.score, gain);
-    const [from, length] = cues.strings;
-    strings.loop = true;
-    strings.loopStart = from;
-    strings.loopEnd = from + length;
-    strings.start(0, from);
+    const spin = this.voice(ctx, this.score, gain);
+    const [from, length] = cues.spin;
+    spin.loop = true;
+    spin.loopStart = from;
+    spin.loopEnd = from + length;
+    spin.start(0, from);
     return cancelled => {
-      if (!this.voices.has(strings)) return;
+      if (!this.voices.has(spin)) return;
       const now = ctx.currentTime;
       const volume = gain.gain.value;
       gain.gain.cancelScheduledValues(now);
       gain.gain.setValueAtTime(volume, now);
       gain.gain.linearRampToValueAtTime(0, now + .18);
-      strings.stop(now + .19);
+      spin.stop(now + .19);
       if (!cancelled) this.music('resolve');
     };
   }
 
   public rainbowChime(progress: number): void {
-    const notes = [0, 4, 7, 9, 12];
-    this.music('chime', notes[Math.round(progress * (notes.length - 1))]);
+    this.music('laser', 7 * progress);
   }
 
   public rainbowRelease(): void {
@@ -342,7 +334,7 @@ class SoundEngine {
     this.play('ticket', 0.37, s => {
       s.wood(370, 0.088);
       s.wood(554, 0.091, 0.055);
-      s.glass(831, 0.078, 0.085);
+      s.bubble(565, 0.078, 0.085);
     });
   }
 
@@ -350,14 +342,15 @@ class SoundEngine {
     this.play('combo', 0.56, s => {
       s.tone(206, 0.31, 0.13, 0, 78);
       s.air(920, 0.43, 0.35, 0, 0.1);
-      [330, 494, 659, 988].forEach((hz, i) => s.glass(hz, 0.1, 0.04 + i * 0.072));
+      s.tone(153, 0.39, 0.09, 0.04, 485);
+      s.bubble(507, 0.08, 0.23);
     });
   }
 
   public coin(): void {
     this.play('coin', 0.35, s => {
-      s.glass(740, 0.07);
-      s.glass(1109, 0.064, 0.062);
+      s.wood(436, 0.085);
+      s.bubble(638, 0.061, 0.062);
     });
   }
 

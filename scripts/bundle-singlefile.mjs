@@ -36,7 +36,7 @@ html = html.replace(
 
 html = html.replace(
   '</body>',
-  `${scripts.map(s => `<script>\n${s}\n</script>`).join('\n')}\n</body>`,
+  () => `${scripts.map(s => `<script>\n${s}\n</script>`).join('\n')}\n</body>`,
 );
 
 fs.writeFileSync(outFile, html, 'utf8');

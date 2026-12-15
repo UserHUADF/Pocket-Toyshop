@@ -49,7 +49,7 @@ export function classifyCombo(a: PowerType, b: PowerType): ComboKind {
   return 'copter_bomb';
 }
 
-export const RAINBOW_COMBO_LIMITS = { rocket: 5, bomb: 3, copter: 7 } as const;
+export const RAINBOW_COMBO_LIMITS = { rocket: 6, bomb: 4, copter: 9 } as const;
 
 /** 交换时取指定颜色，单点或组合时优先选数量多且目标尚未完成的颜色。 */
 function pickRainbowTargets(state: BoardState, preferred?: ColorId, limit = 0) {

@@ -1,3 +1,5 @@
+import discoUrl from '../assets/disco.webp';
+import flightUrl from '../assets/flight.webp';
 import toysUrl from '../assets/toys.webp';
 import { ColorId, DropType, PowerType } from '../core/types';
 
@@ -142,31 +144,31 @@ const tiles = [
   {
     outline: 'M-47 -76H47Q79 -76 79 -44V44Q79 76 47 76H-47Q-79 76 -79 44V-44Q-79 -76 -47 -76Z',
     stamp: 'M-9 -13C-9 -32 9 -32 9 -13C27 -19 33 -2 15 5C26 20 11 31 0 16C-11 31 -26 20 -15 5C-33 -2 -27 -19 -9 -13ZM-6 0A6 6 0 1 0 6 0A6 6 0 1 0 -6 0Z',
-    rim: '#f6b38a', light: '#e67459', mid: '#bf4437', shade: '#96342b', depth: '#672927',
+    rim: '#f6b38a', light: '#e67459', mid: '#C8564C', shade: '#A4473E', depth: '#672927',
     glint: [-45, -62, -0.14],
   },
   {
     outline: 'M-33 -75H33Q45 -75 51 -64L84 -10Q90 0 84 10L51 64Q45 75 33 75H-33Q-45 75 -51 64L-84 10Q-90 0 -84 -10L-51 -64Q-45 -75 -33 -75Z',
     stamp: 'M-2 -28Q0 -32 2 -28L8 -18L19 -21Q23 -22 21 -18L18 -8L28 -2Q32 0 28 2L18 8L21 18Q23 22 19 21L8 18L2 28Q0 32 -2 28L-8 18L-19 21Q-23 22 -21 18L-18 8L-28 2Q-32 0 -28 -2L-18 -8L-21 -18Q-23 -22 -19 -21L-8 -18ZM-14 0A14 14 0 1 0 14 0A14 14 0 1 0 -14 0ZM-10 0A10 10 0 1 0 10 0A10 10 0 1 0 -10 0Z',
-    rim: '#ffe2a2', light: '#f5c564', mid: '#df992e', shade: '#b97426', depth: '#80461c',
+    rim: '#ffe2a2', light: '#f5c564', mid: '#E2AE52', shade: '#B98F43', depth: '#80461c',
     glint: [-51, -45, -1.03],
   },
   {
     outline: 'M-19 -72Q0 -90 19 -72L78 -17Q96 0 78 17L19 72Q0 90 -19 72L-78 17Q-96 0 -78 -17Z',
     stamp: 'M-23 12C-32 -19 -1 -23 28 -26C26 4 16 30 -14 20Q-2 5 13 -13Q-7 0 -23 12Z',
-    rim: '#bfe5bf', light: '#76c2a1', mid: '#379779', shade: '#236d5e', depth: '#194c45',
+    rim: '#bfe5bf', light: '#76c2a1', mid: '#3E9A7F', shade: '#337E68', depth: '#194c45',
     glint: [-43, -41, -0.75],
   },
   {
     outline: 'M-21 -78Q0 -114 21 -78L81 20Q101 54 62 54H-62Q-101 54 -81 20Z',
     stamp: 'M0 -33C-5 -22 -25 -6 -25 6A25 24 0 0 0 25 6C25 -6 5 -22 0 -33Z',
-    rim: '#b9d8e6', light: '#79acd1', mid: '#3e78ae', shade: '#295787', depth: '#203b5f',
+    rim: '#b9d8e6', light: '#79acd1', mid: '#4A7FB6', shade: '#3D6895', depth: '#203b5f',
     glint: [-38, -41, -1.02],
   },
   {
     outline: 'M-82 0A82 80 0 1 0 82 0A82 80 0 1 0 -82 0Z',
     stamp: 'M5 -27C-10 -4 6 13 26 7A27 27 0 1 1 5 -27Z',
-    rim: '#efc3cd', light: '#c68eaf', mid: '#985b8d', shade: '#754470', depth: '#512e4f',
+    rim: '#efc3cd', light: '#c68eaf', mid: '#9469A8', shade: '#79568A', depth: '#512e4f',
     glint: [-43, -51, -0.67],
   },
 ];
@@ -190,17 +192,17 @@ function drawTile(ctx: CanvasRenderingContext2D, id: number): void {
     ctx.restore();
   }
 
-  // 下沿的厚度、接触阴影与侧面反光。
+  // 下沿暗部为主色亮度的 82%，压印与木纹仍用深色。
   const side = ctx.createLinearGradient(-83, 0, 83, 0);
-  side.addColorStop(0, shade);
-  side.addColorStop(0.22, depth);
-  side.addColorStop(0.55, shade);
-  side.addColorStop(0.93, depth);
+  side.addColorStop(0, mid);
+  side.addColorStop(0.22, shade);
+  side.addColorStop(0.55, mid);
+  side.addColorStop(0.93, shade);
   ctx.save();
   ctx.shadowColor = '#071820aa';
   ctx.shadowOffsetY = 5;
   ctx.shadowBlur = 8;
-  layer(1, 11, depth);
+  layer(1, 11, shade);
   ctx.restore();
   layer(1, 8, side);
 
@@ -246,52 +248,21 @@ function drawTile(ctx: CanvasRenderingContext2D, id: number): void {
   ctx.restore();
 }
 
-// 图集每格 240 px。螺旋桨独立绘制，机身保持固定。
+// 木制道具图集和三维模型的透明动画帧。
 const toys = new Image();
+export const flightAtlas = new Image();
+export const discoAtlas = new Image();
 
 export async function loadToys(): Promise<void> {
   toys.src = toysUrl;
-  await toys.decode();
+  flightAtlas.src = flightUrl;
+  discoAtlas.src = discoUrl;
+  await Promise.all([toys.decode(), flightAtlas.decode(), discoAtlas.decode()]);
 }
 
 function drawToy(ctx: CanvasRenderingContext2D, index: number): void {
   const size = SPRITE_SIZE;
   ctx.drawImage(toys, index % 3 * 240, Math.floor(index / 3) * 240, 240, 240, 0, 0, size, size);
-}
-
-export function drawPlane(ctx: CanvasRenderingContext2D, size: number, angle: number): void {
-  ctx.save();
-  ctx.scale(size / 240, size / 240);
-  ctx.drawImage(toys, 480, 240, 240, 240, -120, -120, 240, 240);
-  ctx.translate(68, 9);
-  ctx.save();
-  // 桨盘相对镜头倾斜，桨叶沿椭圆轨迹转动。
-  ctx.rotate(.38);
-  ctx.scale(.48, 1);
-  ctx.rotate(angle);
-  for (let i = 0; i < 2; i++) {
-    ctx.rotate(Math.PI);
-    ctx.beginPath();
-    ctx.moveTo(-6, 0);
-    ctx.bezierCurveTo(-8, -20, -26, -60, 0, -63);
-    ctx.bezierCurveTo(23, -63, 9, -24, 6, 0);
-    ctx.fillStyle = '#f4ce94';
-    ctx.strokeStyle = '#a7692c';
-    ctx.lineWidth = 2.5;
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#fff4cf';
-    ctx.beginPath();
-    ctx.ellipse(-5, -43, 4, 14, -.1, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-  // 铜轴盖压在桨叶上方，固定高光不随桨叶转动。
-  ctx.beginPath();
-  ctx.arc(0, 0, 14, 0, Math.PI * 2);
-  ctx.clip();
-  ctx.drawImage(toys, 654, 355, 28, 28, -14, -14, 28, 28);
-  ctx.restore();
 }
 
 /** 掉落收集物 1：星光瓶 */
@@ -645,26 +616,21 @@ function drawCloudBlocker(ctx: CanvasRenderingContext2D, hp: 1 | 2): void {
 function drawCarpet(ctx: CanvasRenderingContext2D): void {
   ctx.save();
   roundRectPath(ctx, 3, 3, 186, 186, 17);
-  ctx.fillStyle = '#ae7547';
+  ctx.fillStyle = '#EAD7B3';
   ctx.fill();
   ctx.clip();
 
-  // 三排错缝拼板，保留细窄的阴缝和迎光的上沿。
+  // 标准 46px 格内的铺板宽 44px，接缝显示为 1px。
+  const seam = SPRITE_SIZE / 44;
   for (const [row, joint] of [63, 134, 79].entries()) {
-    const y = 4 + row * 61;
-    const face = ctx.createLinearGradient(0, y, 0, y + 58);
-    face.addColorStop(0, '#fff1cb');
-    face.addColorStop(.09, '#f8daa4');
-    face.addColorStop(.86, row === 1 ? '#eabe87' : '#f1ca91');
-    face.addColorStop(1, '#dca56c');
-    ctx.fillStyle = face;
-    ctx.fillRect(0, y, SPRITE_SIZE, 58);
+    const y = row * 64;
     ctx.fillStyle = '#b5632c16';
-    ctx.fillRect(joint, y, row === 1 ? SPRITE_SIZE - joint : -joint, 58);
-    ctx.fillStyle = '#a96737a6';
-    ctx.fillRect(joint - 2, y, 4, 58);
+    ctx.fillRect(joint, y, row === 1 ? SPRITE_SIZE - joint : -joint, 64);
+    ctx.fillStyle = '#C4A273';
+    if (row) ctx.fillRect(0, y - seam / 2, SPRITE_SIZE, seam);
+    ctx.fillRect(joint - seam / 2, y, seam, 64);
     ctx.fillStyle = '#ffefc6';
-    ctx.fillRect(joint + 2, y, 3, 58);
+    ctx.fillRect(joint + seam / 2, y + seam / 2, 3, 64 - seam);
   }
 
   // 棋子会挡住板心，保留侧边的细木纹和两处结疤。
@@ -696,8 +662,8 @@ function drawCarpet(ctx: CanvasRenderingContext2D): void {
   sheen.addColorStop(1, '#a95d2014');
   ctx.fillStyle = sheen;
   ctx.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
-  ctx.strokeStyle = '#aa6f3675';
-  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#C4A273';
+  ctx.lineWidth = seam * 2;
   ctx.stroke();
   ctx.restore();
 }
@@ -713,9 +679,8 @@ function drawHoney(ctx: CanvasRenderingContext2D): void {
 
   roundRectPath(ctx, pad, pad, s, s, 32);
   const g = ctx.createRadialGradient(74, 68, 10, 96, 100, 92);
-  g.addColorStop(0, '#fff27a');
-  g.addColorStop(0.38, '#ffbe1a');
-  g.addColorStop(0.78, '#e87e00');
+  g.addColorStop(0, '#E7A23E');
+  g.addColorStop(0.78, '#E7A23E');
   g.addColorStop(1, '#ad4c00');
   ctx.fillStyle = g;
   ctx.fill();
@@ -744,8 +709,8 @@ function drawHoney(ctx: CanvasRenderingContext2D): void {
     ctx.stroke();
   }
 
-  drawGlossHighlight(ctx, 64, 58, 22, 12, -0.45, 0.8);
-  drawGlossHighlight(ctx, 134, 132, 12, 8, -0.3, 0.48);
+  drawGlossHighlight(ctx, 64, 58, 22, 12, -0.45, 0.35);
+  drawGlossHighlight(ctx, 134, 132, 12, 8, -0.3, 0.35);
 }
 
 function drawCoin(ctx: CanvasRenderingContext2D): void {
@@ -819,6 +784,76 @@ function drawStarIcon(ctx: CanvasRenderingContext2D): void {
   drawGlossHighlight(ctx, 81, 52, 25, 8, -1.04, .92);
 }
 
+function drawBundle(ctx: CanvasRenderingContext2D): void {
+  ctx.save();
+  ctx.translate(94, 107);
+  ctx.rotate(.2);
+  const spark = new Path2D('M0 -46Q-6 -90 37 -78');
+  ctx.lineWidth = 13;
+  ctx.strokeStyle = '#733331';
+  ctx.stroke(spark);
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = '#ffbd50';
+  ctx.stroke(spark);
+
+  for (const x of [-44, 44, 0]) {
+    const top = x ? -57 : -64;
+    const paint = ctx.createLinearGradient(x - 25, 0, x + 25, 0);
+    paint.addColorStop(0, '#b42b30');
+    paint.addColorStop(.24, '#ff6750');
+    paint.addColorStop(.57, '#D9463E');
+    paint.addColorStop(1, '#8d2031');
+    roundRectPath(ctx, x - 25, top, 50, 124, 17);
+    ctx.fillStyle = paint;
+    ctx.strokeStyle = '#832135';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(x, top + 11, 22, 10, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#ff8870';
+    ctx.fill();
+    ctx.strokeStyle = '#f04b3d';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    drawGlossHighlight(ctx, x - 10, top + 9, 9, 3, -.13, .64);
+  }
+
+  const band = ctx.createLinearGradient(-72, 0, 72, 0);
+  band.addColorStop(0, '#ad501d');
+  band.addColorStop(.25, '#ffdc76');
+  band.addColorStop(.64, '#D39A3A');
+  band.addColorStop(1, '#b55521');
+  const bandHeight = SPRITE_SIZE * .24;
+  const bandTop = 8 - bandHeight / 2;
+  roundRectPath(ctx, -72, bandTop, 144, bandHeight, 12);
+  ctx.strokeStyle = '#8e3021';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+  ctx.fillStyle = band;
+  ctx.fill();
+  ctx.strokeStyle = '#fff1ac';
+  ctx.lineWidth = 3;
+  ctx.stroke(new Path2D(`M-61 ${bandTop + 3}H60`));
+  drawStarShape(ctx, 0, 8, 5, 27, 14);
+  ctx.strokeStyle = '#b14a1c';
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.fillStyle = '#fff5c9';
+  ctx.fill();
+  ctx.restore();
+
+  drawStarShape(ctx, 148, 34, 6, 28, 13, -1.36);
+  ctx.fillStyle = '#ffc339';
+  ctx.strokeStyle = '#dd7125';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+  ctx.fill();
+  drawStarShape(ctx, 148, 34, 6, 17, 8, -1.36);
+  ctx.fillStyle = '#fffbe3';
+  ctx.fill();
+}
+
 function drawStreakCrown(ctx: CanvasRenderingContext2D): void {
   // 火焰光晕
   const flame = ctx.createRadialGradient(96, 102, 14, 96, 96, 82);
@@ -882,11 +917,10 @@ function bakeSprite(key: SpriteKey): HTMLCanvasElement {
       drawToy(ctx, 4);
       break;
     case 'power:copter':
-      ctx.translate(96, 96);
-      drawPlane(ctx, SPRITE_SIZE, .25);
+      ctx.drawImage(flightAtlas, 0, 0, 160, 160, 0, 0, SPRITE_SIZE, SPRITE_SIZE);
       break;
     case 'power:bomb':
-      drawToy(ctx, 6);
+      drawBundle(ctx);
       break;
     case 'power:rainbow':
     case 'power:super_rainbow':
@@ -899,9 +933,9 @@ function bakeSprite(key: SpriteKey): HTMLCanvasElement {
         ctx.translate(11, 11);
         ctx.scale(.885, .885);
       }
-      drawToy(ctx, 7);
+      ctx.drawImage(discoAtlas, 0, 0, 160, 160, 0, 0, SPRITE_SIZE, SPRITE_SIZE);
       if (key === 'power:super_rainbow') {
-        drawStarShape(ctx, 96, 96, 5, 46, 24);
+        drawStarShape(ctx, 154, 154, 5, 35, 19);
         ctx.fillStyle = '#fff4b7';
         ctx.fill();
         ctx.strokeStyle = '#b96a28';

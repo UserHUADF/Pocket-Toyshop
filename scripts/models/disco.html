@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>口袋玩具铺 · 迪斯科球图集</title>
+<style>body{background:#27354a;color:white;font:16px system-ui}a{color:#ffce75}canvas{display:block;width:min(100%,1280px)}</style>
+<p id="status">正在渲染彩色弧片…</p>
+<script type="module">
+  import { bakeDisco } from './disco.mjs';
+  const atlas = bakeDisco();
+  document.body.append(atlas);
+  const link = document.createElement('a');
+  link.href = atlas.toDataURL('image/webp', .96);
+  link.download = 'disco.webp';
+  link.textContent = '下载 disco.webp';
+  document.querySelector('#status').replaceChildren(link);
+</script>
+</html>
