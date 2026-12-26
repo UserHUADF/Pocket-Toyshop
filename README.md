@@ -400,7 +400,9 @@ pnpm exec vitest run tests/resume.test.ts tests/store.test.ts
 
 - **范围**　经玩家确认保留 4 条源码提交，从历史移除 35 个旧文件版本，包括 4 份内嵌游戏的 HTML、4 个 ZIP、2 个 IPA、2 份校验清单和 23 份旧美术及音效。最新版仍依赖的回旋镖与火箭图集、道具图集继续保留。旧提交可查源码，缺少当时的素材，不能单独打包。下方已同步历史提交编号。
 - **本地验证**　在隔离仓库逐个比较源码、作者、日期和提交说明。移除废弃图标并重新构建后，游戏内容仍与已安装版本一致。未签名 IPA 用 Xcode 的 `strip -S` 移除调试路径，核对 30 个装载区段均未变化，随后重新计算发布包校验值。手机试玩脚本优先使用本地构建的演示，无构建输出时从当前 Web 包读取，不再依赖旧素材目录。
-- **仓库**　发布目标为 [UserHUADF/Pocket-Toyshop 的 main 分支](https://github.com/UserHUADF/Pocket-Toyshop/commits/main)。本次采用指定远端旧提交的版本检查，发现他人提交时停止覆盖。[GitHub 说明](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)指出，改写历史无法清除他人已有的克隆及平台缓存。
+- **仓库验收**　[构建 17 的提交](https://github.com/UserHUADF/Pocket-Toyshop/commit/1aa148cbd35612de7eba58d79b0c66e4114b18eb)已推送到 [UserHUADF/Pocket-Toyshop 的 main 分支](https://github.com/UserHUADF/Pocket-Toyshop/commits/main)。推送时指定了旧提交，确保没有覆盖他人的新提交。全新克隆后，103 个文件与工作区逐一比对一致，4 个交付文件的 SHA-256 校验全部通过，35 个旧文件对象均无法从新克隆读取。验收后清除本地相应的旧提交、目录和文件对象。
+- **本机清理**　移除独立的旧 iOS 工程、旧图标、试听样张、旧演示、原始录音、录屏帧、临时测试包、网页构建输出、Vite 和本项目的 Xcode 构建缓存。保留两份评审记录和配套的两张测试表。iPhone 17 模拟器的构建 2 没有游戏存档，已卸载并确认应用与应用数据均已移除。未清空真实手机存档。清理后重新验证局域网试玩入口和当前安装包。
+- **已克隆旧版本时**　先单独保存自己的未提交修改，再按[开发与测试](#开发与测试)克隆到新目录。直接合并旧分支会把旧文件重新带入历史。本次清理只覆盖本项目和重写后的分支，[GitHub 的说明](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)列出了其他克隆和平台缓存的限制。
 
 ### 2026-12-26 · 构建 17 · 火箭和全套声音复查
 
