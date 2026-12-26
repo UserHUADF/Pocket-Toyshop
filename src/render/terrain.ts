@@ -148,80 +148,79 @@ export function drawBoardTerrain(
   const width = state.cols * cellSize;
   const height = state.rows * cellSize;
   ctx.save();
-  // 阴影属性使用画布像素。只在外侧投影，保留镂空与半透明格底。
+  // 侧壁只露在异形托盘之外。三道不同宽度的描边形成胡桃木底座与黄铜包边。
   const scale = ctx.getTransform().a;
-  const outside = new Path2D(terrainPath);
-  outside.rect(0, 0, ctx.canvas.width / scale, ctx.canvas.height / scale);
-  ctx.clip(outside, 'evenodd');
-  ctx.shadowColor = 'rgba(30,40,60,.28)';
-  ctx.shadowBlur = 24 * scale;
-  ctx.shadowOffsetY = 10 * scale;
-  ctx.fill(terrainPath, 'evenodd');
-  ctx.shadowColor = 'transparent';
+  const rim = Math.max(4, Math.min(10, cellSize * .115));
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(255,250,240,.9)';
-  ctx.lineWidth = 6;
+  ctx.shadowColor = '#160e1bb5';
+  ctx.shadowBlur = 12 * scale;
+  ctx.shadowOffsetY = 6 * scale;
+  ctx.translate(0, rim * .48);
+  ctx.strokeStyle = '#39202a';
+  ctx.lineWidth = rim * 2.5;
+  ctx.stroke(terrainPath);
+  ctx.translate(0, -rim * .48);
+  ctx.shadowColor = 'transparent';
+  const metal = ctx.createLinearGradient(originX, originY, originX + width * .22, originY + height);
+  metal.addColorStop(0, '#ffeda6');
+  metal.addColorStop(.23, '#c48a3b');
+  metal.addColorStop(.52, '#ffdc7d');
+  metal.addColorStop(.8, '#ac602b');
+  metal.addColorStop(1, '#f6c866');
+  ctx.strokeStyle = metal;
+  ctx.lineWidth = rim * 2;
+  ctx.stroke(terrainPath);
+  ctx.strokeStyle = '#673321';
+  ctx.lineWidth = rim * 1.38;
+  ctx.stroke(terrainPath);
+  ctx.strokeStyle = '#ffcf71';
+  ctx.lineWidth = rim * .54;
   ctx.stroke(terrainPath);
   ctx.restore();
 
-  // 只在可落子的轮廓内铺底，缺口透出场景。
   ctx.save();
   ctx.clip(terrainPath, 'evenodd');
-  const base = ctx.createLinearGradient(originX, originY, originX, originY + height);
-  base.addColorStop(0, '#93a9c3f2');
-  base.addColorStop(1, '#788eacf2');
-  ctx.fillStyle = base;
+  ctx.fillStyle = '#29111f';
   ctx.fillRect(originX, originY, width, height);
-  ctx.fillStyle = '#e1eef936';
   for (let r = 0; r < state.rows; r++) {
-    for (let c = r % 2; c < state.cols; c += 2) {
-      ctx.fillRect(originX + c * cellSize, originY + r * cellSize, cellSize, cellSize);
+    for (let c = 0; c < state.cols; c++) {
+      if (!state.grid[r][c].active) continue;
+      const x = originX + c * cellSize, y = originY + r * cellSize;
+      const face = ctx.createLinearGradient(x, y, x, y + cellSize);
+      const pale = (r + c) % 2;
+      face.addColorStop(0, pale ? '#472323' : '#381b29');
+      face.addColorStop(.18, pale ? '#643b31' : '#512838');
+      face.addColorStop(.91, pale ? '#744837' : '#603041');
+      face.addColorStop(1, pale ? '#8a5140' : '#77384a');
+      ctx.fillStyle = face;
+      ctx.beginPath();
+      ctx.roundRect(x + .55, y + .55, cellSize - 1.1, cellSize - 1.1, cellSize * .115);
+      ctx.fill();
     }
   }
-  ctx.strokeStyle = '#32476980';
-  ctx.lineWidth = Math.max(2, cellSize * 0.048);
+  ctx.strokeStyle = '#270e1abb';
+  ctx.lineWidth = Math.max(2, cellSize * .07);
   ctx.stroke(terrainPath);
   ctx.restore();
   return terrainPath;
 }
 
-export function drawDropArrows(
-  ctx: CanvasRenderingContext2D,
-  state: BoardState,
-  originX: number,
-  originY: number,
-  cellSize: number,
-  timeSec: number,
-): void {
-  const hasDropGoal = state.goals.some(g => g.type === 'drop');
-  if (hasDropGoal) {
-    const bounce = Math.sin(timeSec * 5) * cellSize * 0.06;
-    for (let r = 0; r < state.rows; r++) {
-      for (let c = 0; c < state.cols; c++) {
-        const cell = state.grid[r][c];
-        if (!cell.active || !cell.exit) continue;
-        const cx = originX + (c + 0.5) * cellSize;
-        const cy = originY + (r + 1) * cellSize + cellSize * 0.16 + bounce;
-        const w = cellSize * 0.22;
-        const h = cellSize * 0.18;
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(cx - w, cy - h * 0.5);
-        ctx.lineTo(cx + w, cy - h * 0.5);
-        ctx.lineTo(cx, cy + h * 0.75);
-        ctx.closePath();
-        const gold = ctx.createLinearGradient(0, cy - h * .5, 0, cy + h * .75);
-        gold.addColorStop(0, '#fff4bc');
-        gold.addColorStop(1, '#ffb433');
-        ctx.lineJoin = 'round';
-        ctx.fillStyle = gold;
-        ctx.fill();
-        ctx.strokeStyle = '#734722';
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-        ctx.restore();
+// 只取外轮廓直边的中点。凹口和岛屿沿用地形追踪结果，灯泡不会跨过空格。
+export function footlights(loops: Pt[][], originX: number, originY: number, size: number): Pt[] {
+  const points: Pt[] = [];
+  const offset = Math.max(4, Math.min(10, size * .115)) * .51;
+  for (const loop of loops) {
+    for (const [i, p] of loop.entries()) {
+      const q = loop[(i + 1) % loop.length];
+      const dx = Math.sign(q.x - p.x), dy = Math.sign(q.y - p.y);
+      const length = Math.abs(q.x - p.x) + Math.abs(q.y - p.y);
+      for (let n = .5; n < length; n++) {
+        points.push({
+          x: originX + (p.x + n * dx) * size + offset * dy,
+          y: originY + (p.y + n * dy) * size - offset * dx,
+        });
       }
     }
   }
+  return points;
 }

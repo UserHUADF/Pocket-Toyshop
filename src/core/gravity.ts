@@ -239,6 +239,7 @@ export function shuffleAnimals(
   const pieces = slots.map(s => s.piece);
   // 优先保留全部棋子的颜色。只有死局无法靠换位解开时才允许重新配色。
   const deadlocked = !findBestHint(state);
+  const rngState = state.rngState;
   for (let attempt = 0; attempt < (deadlocked ? 50 : 40); attempt++) {
     for (const { r, c } of slots) state.grid[r][c].piece = null;
     for (let i = pieces.length - 1; i > 0; i--) {
@@ -248,21 +249,24 @@ export function shuffleAnimals(
 
     let filled = 0;
     for (const { r, c } of slots) {
-      let j = filled;
-      while (j < pieces.length && createsMatchAt(state, r, c, pieces[j].color)) j++;
-      if (j < pieces.length) {
-        [pieces[filled], pieces[j]] = [pieces[j], pieces[filled]];
-      } else if (attempt >= 40) {
+      if (attempt >= 40) {
+        // 原色不足三枚时优先凑齐一组。四格直道可排成 A A B A，交换末两格即成三连。
         const safe = state.level.colors.filter(color => !createsMatchAt(state, r, c, color));
         if (!safe.length) break;
-        pieces[filled] = { ...pieces[filled], color: pickRandom(state, safe) };
+        const main = state.level.colors[(attempt - 40) % state.level.colors.length];
+        const color = attempt < 45 && safe.includes(main) ? main : pickRandom(state, safe);
+        pieces[filled] = { ...pieces[filled], color };
       } else {
-        break;
+        let j = filled;
+        while (j < pieces.length && createsMatchAt(state, r, c, pieces[j].color)) j++;
+        if (j === pieces.length) break;
+        [pieces[filled], pieces[j]] = [pieces[j], pieces[filled]];
       }
       state.grid[r][c].piece = pieces[filled++];
     }
 
-    if (filled !== slots.length || findMatches(state).length || !findBestHint(state)) continue;
+    if (filled !== slots.length || slots.every((s, i) => s.piece.color === pieces[i].color)) continue;
+    if (findMatches(state).length || !findBestHint(state)) continue;
     return slots.map(({ r, c }, idx) => ({
       pieceId: pieces[idx].id,
       from: origins.get(pieces[idx].id)!,
@@ -272,6 +276,7 @@ export function shuffleAnimals(
   }
 
   // 极小或被完全封锁的自定义地图可能无解，保留原局面。
+  state.rngState = rngState;
   for (const { r, c, piece } of slots) state.grid[r][c].piece = piece;
   return [];
 }

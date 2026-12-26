@@ -1,18 +1,20 @@
 import {
   BoardState,
+  Cell,
   ColorId,
   Pos,
   PowerType,
-  posKey,
-  parsePosKey,
 } from './types';
 import {
   canPieceMove,
+  connectedColorGroup,
   createsMatchAt,
   getCell,
   getMatchableColor,
   hasWallBetween,
+  isMatchingGroup,
   isPower,
+  nextRandom,
 } from './board';
 
 export interface MatchGroup {
@@ -22,186 +24,47 @@ export interface MatchGroup {
   spawnPos: Pos;
 }
 
-interface RawShape {
-  color: ColorId;
-  cells: string[];
-  kind: 'h_line' | 'v_line' | 'square';
-  length: number;
-}
+/** 预览使用随机状态副本，只有实际消除才传入对局的随机状态。 */
+export function findMatches(
+  state: BoardState, moved: Pos[] = [], rng: Pick<BoardState, 'rngState'> = { rngState: state.rngState },
+): MatchGroup[] {
+  const matches: MatchGroup[] = [];
+  const seen = new Set<Cell>();
+  for (const row of state.grid) {
+    for (const start of row) {
+      const color = getMatchableColor(start);
+      if (color === null || seen.has(start)) continue;
+      const group = connectedColorGroup(state, start, color);
+      for (const cell of group) seen.add(cell);
+      if (!isMatchingGroup(state, group, color)) continue;
+      const cells = [...group].map(({ r, c }) => ({ r, c }));
 
-/** 扫描整个棋盘上的所有水平线、垂直线与 2×2 田字格，并合并重叠同色分量 */
-export function findMatches(state: BoardState, moved: Pos[] = []): MatchGroup[] {
-  const { rows, cols, grid } = state;
-  const shapes: RawShape[] = [];
-
-  // 1. 水平连线（不跨越隔墙）
-  for (let r = 0; r < rows; r++) {
-    let c = 0;
-    while (c < cols) {
-      const color = getMatchableColor(grid[r][c]);
-      if (color === null) {
-        c++;
-        continue;
-      }
-      const line: string[] = [posKey(r, c)];
-      let end = c;
-      while (
-        end + 1 < cols &&
-        !hasWallBetween(state, { r, c: end }, { r, c: end + 1 }) &&
-        getMatchableColor(grid[r][end + 1]) === color
-      ) {
-        end++;
-        line.push(posKey(r, end));
-      }
-      if (line.length >= 3) {
-        shapes.push({ color, cells: line, kind: 'h_line', length: line.length });
-      }
-      c = end + 1;
-    }
-  }
-
-  // 2. 垂直连线（不跨越隔墙）
-  for (let c = 0; c < cols; c++) {
-    let r = 0;
-    while (r < rows) {
-      const color = getMatchableColor(grid[r][c]);
-      if (color === null) {
-        r++;
-        continue;
-      }
-      const line: string[] = [posKey(r, c)];
-      let end = r;
-      while (
-        end + 1 < rows &&
-        !hasWallBetween(state, { r: end, c }, { r: end + 1, c }) &&
-        getMatchableColor(grid[end + 1][c]) === color
-      ) {
-        end++;
-        line.push(posKey(end, c));
-      }
-      if (line.length >= 3) {
-        shapes.push({ color, cells: line, kind: 'v_line', length: line.length });
-      }
-      r = end + 1;
-    }
-  }
-
-  // 3. 2×2 田字格（内部 4 条边均无隔墙）
-  for (let r = 0; r < rows - 1; r++) {
-    for (let c = 0; c < cols - 1; c++) {
-      const color = getMatchableColor(grid[r][c]);
-      if (color === null) continue;
-      if (
-        getMatchableColor(grid[r][c + 1]) === color &&
-        getMatchableColor(grid[r + 1][c]) === color &&
-        getMatchableColor(grid[r + 1][c + 1]) === color &&
-        !hasWallBetween(state, { r, c }, { r, c: c + 1 }) &&
-        !hasWallBetween(state, { r, c }, { r: r + 1, c }) &&
-        !hasWallBetween(state, { r: r + 1, c }, { r: r + 1, c: c + 1 }) &&
-        !hasWallBetween(state, { r, c: c + 1 }, { r: r + 1, c: c + 1 })
-      ) {
-        shapes.push({
-          color,
-          cells: [
-            posKey(r, c),
-            posKey(r, c + 1),
-            posKey(r + 1, c),
-            posKey(r + 1, c + 1),
-          ],
-          kind: 'square',
-          length: 4,
-        });
-      }
-    }
-  }
-
-  if (shapes.length === 0) return [];
-
-  // 4. 合并相交的同色形状
-  const merged: Array<{
-    color: ColorId;
-    cellSet: Set<string>;
-    shapes: RawShape[];
-  }> = [];
-
-  for (const s of shapes) {
-    const overlappingIndices: number[] = [];
-    for (let i = 0; i < merged.length; i++) {
-      if (merged[i].color !== s.color) continue;
-      if (s.cells.some(k => merged[i].cellSet.has(k))) {
-        overlappingIndices.push(i);
-      }
-    }
-    if (overlappingIndices.length === 0) {
-      merged.push({
-        color: s.color,
-        cellSet: new Set(s.cells),
-        shapes: [s],
-      });
-    } else {
-      const primary = merged[overlappingIndices[0]];
-      for (const k of s.cells) primary.cellSet.add(k);
-      primary.shapes.push(s);
-      for (let j = overlappingIndices.length - 1; j >= 1; j--) {
-        const other = merged.splice(overlappingIndices[j], 1)[0];
-        for (const k of other.cellSet) primary.cellSet.add(k);
-        primary.shapes.push(...other.shapes);
-      }
-    }
-  }
-
-  // 5. 为每个合并组判定合成道具与落点
-  const movedKeys = moved.map(p => posKey(p.r, p.c));
-
-  return merged.map(group => {
-    const hasLine5 = group.shapes.some(
-      s => (s.kind === 'h_line' || s.kind === 'v_line') && s.length >= 5,
-    );
-    const hasHLine = group.shapes.some(s => s.kind === 'h_line');
-    const hasVLine = group.shapes.some(s => s.kind === 'v_line');
-    const hLine4 = group.shapes.find(s => s.kind === 'h_line' && s.length === 4);
-    const vLine4 = group.shapes.find(s => s.kind === 'v_line' && s.length === 4);
-    const hasSquare = group.shapes.some(s => s.kind === 'square');
-
-    let power: PowerType | null = null;
-    if (hasLine5) {
-      power = state.superRainbowActive ? 'super_rainbow' : 'rainbow';
-    } else if (hasHLine && hasVLine) {
-      // T 形、L 形、十字形
-      power = 'bomb';
-    } else if (hLine4 || vLine4) {
-      power = hLine4 ? 'rocket_h' : 'rocket_v';
-    } else if (hasSquare) {
-      power = 'copter';
-    }
-
-    const cells = [...group.cellSet].map(parsePosKey);
-
-    // 优先选择玩家主动交换的无冰罩格子作为道具生成点
-    let spawnPos: Pos | null = null;
-    for (const mk of movedKeys) {
-      if (group.cellSet.has(mk)) {
-        const p = parsePosKey(mk);
-        const cell = getCell(state, p.r, p.c);
-        if (cell && !cell.overlay) {
-          spawnPos = p;
-          break;
+      let power: PowerType | null = null;
+      if (cells.length >= 6 || (cells.length === 5 && nextRandom(rng) < .2)) {
+        power = state.superRainbowActive ? 'super_rainbow' : 'rainbow';
+      } else if (cells.length === 5) {
+        power = 'bomb';
+      } else if (cells.length === 4) {
+        const roll = nextRandom(rng);
+        if (roll < .5) power = 'copter';
+        else {
+          const width = new Set(cells.map(p => p.c)).size;
+          const height = new Set(cells.map(p => p.r)).size;
+          // 方形的横、竖火箭等概率，仍只用一次抽取。
+          const horizontal = width === height ? roll < .75 : width > height;
+          power = horizontal ? 'rocket_h' : 'rocket_v';
         }
       }
-    }
-    if (!spawnPos) {
-      const freeCells = cells.filter(p => !getCell(state, p.r, p.c)?.overlay);
-      const pool = freeCells.length > 0 ? freeCells : cells;
-      spawnPos = pool[Math.floor(pool.length / 2)];
-    }
 
-    return {
-      color: group.color,
-      cells,
-      power,
-      spawnPos,
-    };
-  });
+      // 优先在玩家落子的无冰罩格上合成。
+      const free = cells.filter(p => !state.grid[p.r][p.c].overlay);
+      const pool = free.length ? free : cells;
+      const spawnPos = moved.find(p => free.some(q => q.r === p.r && q.c === p.c))
+        ?? pool[Math.floor(pool.length / 2)];
+      matches.push({ color, cells, power, spawnPos });
+    }
+  }
+  return matches;
 }
 
 export interface HintMove {
@@ -211,13 +74,22 @@ export interface HintMove {
   reason: 'combo' | 'power_create' | 'match' | 'power_tap';
 }
 
+/** 已换位的两端至少有一端加入匹配。已有的无关组不能让这步成立。 */
+export function swapMatched(state: BoardState, a: Cell, b: Cell): boolean {
+  const first = getMatchableColor(a);
+  const second = getMatchableColor(b);
+  return first !== second && (
+    (first !== null && createsMatchAt(state, a.r, a.c, first)) ||
+    (second !== null && createsMatchAt(state, b.r, b.c, second))
+  );
+}
+
 /**
  * 寻找最佳可行提示：
- * 双道具交换 > 彩虹/炸弹/火箭/飞机合成 > 普通匹配 > 单击道具
+ * 双道具交换、整组大小和目标进度共同决定提示分数。
  */
 export function findBestHint(state: BoardState): HintMove | null {
   const { rows, cols, grid } = state;
-  const presetMatch = findMatches(state).length > 0;
   const pending = state.goals.filter(g => g.current < g.target);
   const needsColor = (color: ColorId) => pending.some(g => g.type === 'animal' && g.color === color);
   const layingFloor = pending.some(g => g.type === 'carpet');
@@ -294,10 +166,9 @@ export function findBestHint(state: BoardState): HintMove | null {
         if (getMatchableColor(ca) !== getMatchableColor(cb)) {
           ca.piece = pb;
           cb.piece = pa;
-          // 静止盘面只有交换的两端可能产生新匹配。
-          const match = presetMatch || (pb.kind === 'animal' && createsMatchAt(state, r, c, pb.color)) ||
-            (pa.kind === 'animal' && createsMatchAt(state, nr, nc, pa.color));
-          const groups = match ? findMatches(state, [{ r, c }, { r: nr, c: nc }]) : [];
+          const groups = swapMatched(state, ca, cb) ? findMatches(state).filter(g =>
+            g.cells.some(p => (p.r === r && p.c === c) || (p.r === nr && p.c === nc)),
+          ) : [];
           ca.piece = pa;
           cb.piece = pb;
 
@@ -310,17 +181,9 @@ export function findBestHint(state: BoardState): HintMove | null {
               if (g.cells.some(p => grid[p.r][p.c].overlay)) moveScore += 5;
               if (layingFloor && g.cells.some(p => grid[p.r][p.c].underlay) &&
                 g.cells.some(p => !grid[p.r][p.c].underlay)) moveScore += 10;
-              if (g.power === 'rainbow' || g.power === 'super_rainbow') {
-                moveScore += 75;
-                hasPower = true;
-              } else if (g.power === 'bomb') {
-                moveScore += 60;
-                hasPower = true;
-              } else if (g.power === 'rocket_h' || g.power === 'rocket_v') {
-                moveScore += 50;
-                hasPower = true;
-              } else if (g.power === 'copter') {
-                moveScore += 45;
+              // 提示只根据消除数量估值，不提前挑选会抽中彩球的走法。
+              if (g.cells.length >= 4) {
+                moveScore += g.cells.length >= 6 ? 75 : g.cells.length === 5 ? 63 : 47.5;
                 hasPower = true;
               }
             }

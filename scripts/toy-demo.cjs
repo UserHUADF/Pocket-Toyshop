@@ -13,9 +13,9 @@ const cases = [
  ['双迪斯科球', '两球相遇，旋转的彩色激光扫过整个棋盘', 'rainbow', 'rainbow'],
  ['双炸弹', '清除中心周围 7 × 7 的区域', 'bomb', 'bomb'],
  ['双火箭', '横向与纵向同时发射', 'rocket_h', 'rocket_v'],
- ['迪斯科球 + 火箭', '最多 6 枚火箭同时发射', 'rainbow', 'rocket_h'],
- ['迪斯科球 + 炸弹', '最多 4 枚炸弹同时引爆', 'rainbow', 'bomb'],
- ['迪斯科球 + 回旋镖', '最多 9 枚回旋镖同时飞出', 'rainbow', 'copter'],
+ ['迪斯科球 + 火箭', '同色木片全部变成火箭，同时发射', 'rainbow', 'rocket_h'],
+ ['迪斯科球 + 炸弹', '同色木片全部变成炸弹，同时引爆', 'rainbow', 'bomb'],
+ ['迪斯科球 + 回旋镖', '同色木片全部变成回旋镖，同时飞出', 'rainbow', 'copter'],
  ['合成回旋镖', '四个红方块拼成 2 × 2，再轻点回旋镖', 'copter'],
  ['木槌 · 单格', '挥落木槌，敲击单个木箱', 'hammer'],
  ['滚筒 · 整行', '从左向右刷过一整行', 'row'],
@@ -26,6 +26,7 @@ const cases = [
  ['回旋镖 · 单格命中', '越过木片，只击中右上方的木箱一次', 'copter'],
  ['迪斯科球 · 单点', '旋转发射激光，依次清除同色木片', 'rainbow'],
  ['超级迪斯科球 · 指定颜色', '与相邻木片交换，清除指定颜色', 'super_rainbow'],
+ ['七格阶梯 · 合成彩球', '红方块向右滑，接通七格阶梯，合成迪斯科球', 'rainbow'],
 ]
 const data = {exports:{}}
 new Function('module',bundle(`
@@ -33,7 +34,7 @@ import { LEVELS } from './src/levels/levels'
 import { shapeLevel } from './src/levels/shape'
 export const comboLevel={id:5,name:'木制道具',rows:8,cols:8,colors:[0,1,2,3,4],moves:20,
  layout:['##....##','#......#','........','........','........','........','#......#','##....##']}
-export const planeLevel=shapeLevel(LEVELS[6],3327)`,'node'))(data)
+export const planeLevel=shapeLevel(LEVELS[6],232)`,'node'))(data)
 const scenes = `
 import { initLevel, performSwap, performTapPower, useLineTool, useHammerTool, useShuffleTool } from './src/core/engine'
 const comboLevel = ${JSON.stringify(data.exports.comboLevel)}
@@ -41,6 +42,12 @@ const planeLevel = ${JSON.stringify(data.exports.planeLevel)}
 const cases = ${JSON.stringify(cases)}
 function prepare(index) {
  const [title,detail,first,second] = cases[index]
+ if(index===20) {
+   const a={r:3,c:2},b={r:3,c:3}
+   const presetPieces=[[2,2],[2,3],[3,2],[3,4],[4,4],[4,5],[5,5]].map(([r,c])=>({r,c,kind:'animal',color:0}))
+   const state=initLevel({...comboLevel,presetPieces,goals:[{type:'animal',color:0,target:12}]},{seed:3254})
+   return {title,detail,first,stairs:true,state,a,b,act:()=>performSwap(state,a,b)}
+ }
  if(index>=15 && index<=17) {
    const match=index===15
    const a=match?{r:2,c:3}:index===16?{r:3,c:3}:{r:5,c:1}
@@ -55,26 +62,27 @@ function prepare(index) {
      goals:[{type:'crate',target:0}],crates:[{r:2,c:6,hp:2}],
      presetPieces:[{...a,kind:'power',power:'copter'}]
    }
-   const state=initLevel({...comboLevel,...setup},{seed:1})
+   const state=initLevel({...comboLevel,...setup},{seed:match?3:1})
    const act=()=>match?performSwap(state,a,b):performTapPower(state,a)
    return {title,detail,first,state,a,b,act}
  }
  const plane = first==='copter' && !second
  const ball = first==='rainbow' || first==='super_rainbow'
  const tool = second || plane || ball ? undefined : first
- const a = plane ? {r:4,c:1} : tool ? {r:1,c:2} : {r:3,c:3}
- const b = plane ? {r:5,c:1} : tool ? a : {r:3,c:4}
+ const a = plane ? {r:6,c:5} : tool ? {r:1,c:2} : {r:3,c:3}
+ const b = plane ? {r:6,c:6} : tool ? a : {r:3,c:4}
  const level = plane ? planeLevel : {
    ...comboLevel,
    crates:[[1,2],[1,5],[6,1],[6,6]].map(([r,c])=>({r,c,hp:2})),
    goals:[{type:'crate',target:0}],
    presetPieces: tool ? [] : [{...a,kind:'power',power:first},...(second?[{...b,kind:'power',power:second}]:[])]
  }
- const state=initLevel(level,{seed:plane ? 3327 : 308})
+ const state=initLevel(level,{seed:plane ? 232 : 308})
  const act=()=>ball&&!second&&first==='rainbow'?performTapPower(state,a):tool==='hammer'?useHammerTool(state,a):tool==='shuffle'?useShuffleTool(state):tool?useLineTool(state,a,tool==='row'?'h':'v'):performSwap(state,a,b)
  return {title,detail,first,second,plane,tool,state,a,b,act}
 }
-const tapPlane=state=>performTapPower(state,{r:6,c:1})
+const planeLanding={r:7,c:6}
+const tapPlane=state=>performTapPower(state,planeLanding)
 `
 function bundle(contents,platform) {
  return esbuild.buildSync({stdin:{contents,resolveDir:root,loader:'ts'},platform,
@@ -86,6 +94,7 @@ const checked = {exports:{}}
 new Function('module',bundle(scenes+';export {prepare,tapPlane}','node'))(checked)
 for(let i=0;i<cases.length;i++) {
  const scene=checked.exports.prepare(i)
+ const pieces=scene.state.grid.flat().filter(c=>c.piece?.kind==='animal'&&!c.overlay).map(c=>c.piece.color)
  const result=scene.act()
  assert(result.valid && result.status!=='lost',scene.title)
  if(scene.second) assert(result.events.some(e=>e.type==='combo_merge'))
@@ -93,14 +102,25 @@ for(let i=0;i<cases.length;i++) {
  if(i>=7 && i<=9) {
    const zaps=result.events.filter(e=>e.type==='rainbow_zap')
    assert.equal(zaps.length,1)
-   assert.equal(zaps[0].createdPowers.length,[6,4,9][i-7])
+   const count=pieces.filter(color=>color===zaps[0].targetColor).length
+   assert(count>9)
+   assert.equal(zaps[0].createdPowers.length,count)
  }
  if(scene.plane) {
-   assert(result.events.some(e=>e.type==='match_merge' && e.created.power==='copter' && e.cells.length===4))
+   const merge=result.events.find(e=>e.type==='match_merge')
+   assert(merge.created.power==='copter' && merge.color===0 && merge.cells.length===4)
+   assert.equal(new Set(merge.cells.map(p=>p.r)).size,2)
+   assert.equal(new Set(merge.cells.map(p=>p.c)).size,2)
    const flight=checked.exports.tapPlane(scene.state)
    assert(flight.valid && flight.events.some(e=>e.type==='copter_launch'))
  }
- if(i>=18) {
+ if(scene.stairs) {
+   const merge=result.events.find(e=>e.type==='match_merge')
+   assert(merge.created.power==='rainbow' && merge.color===0 && merge.cells.length===7)
+   assert.deepEqual(merge.target,scene.b)
+   assert.equal(result.scoreGained,105)
+ }
+ if(i===18 || i===19) {
    const zaps=result.events.filter(e=>e.type==='rainbow_zap')
    assert.equal(zaps.length,1)
    assert(zaps[0].targets.length && !zaps[0].createdPowers)
@@ -140,7 +160,7 @@ async function play() {
  const signal=controller.signal
  if (sfx.isEnabled()) { sfx.setEnabled(false); sfx.setEnabled(true) }
  const scene=prepare(+choose.value)
- const {title,first,second,plane,tool,state,a,b,act}=scene
+ const {title,first,second,plane,stairs,tool,state,a,b,act}=scene
  detail.textContent=scene.detail
  icons.replaceChildren()
  for(const key of [first,second].filter(Boolean)) {
@@ -154,12 +174,12 @@ async function play() {
  stage.querySelector('canvas').setAttribute('aria-label',title)
  view.syncFromState(state)
  view.setBusy(true)
- if(tool!=='shuffle')view.setHint([a,first==='rainbow' && !second ? a : b])
+ if(tool!=='shuffle')view.setHint([a,first==='rainbow' && !second && !stairs ? a : b])
  await wait(640)
  if(signal.aborted)return
- const exchange=plane ? structuredClone(state) : null
+ const exchange=plane || stairs ? structuredClone(state) : null
  const {events}=act()
- if(plane){
+ if(exchange){
    const first=exchange.grid[a.r][a.c],second=exchange.grid[b.r][b.c]
    ;[first.piece,second.piece]=[second.piece,first.piece]
    await view.playTimeline([events[0]],exchange,signal)
@@ -167,10 +187,10 @@ async function play() {
    await wait(450)
    if(signal.aborted)return
    await view.playTimeline(events.slice(1),state,signal)
-   if(signal.aborted)return
+   if(signal.aborted || stairs)return
    await wait(480)
    if(signal.aborted)return
-   view.setHint([{r:6,c:1},{r:6,c:1}])
+   view.setHint([planeLanding,planeLanding])
    await wait(550)
    if(signal.aborted)return
    await view.playTimeline(tapPlane(state).events,state,signal)
@@ -179,7 +199,7 @@ async function play() {
  }
 }
 async function start(){
- await Promise.all([loadToys(),sfx.loadMusic()])
+ await Promise.all([loadToys(),sfx.loadBank()])
  sfx.setEnabled(false)
  let group
  cases.forEach(([name],i)=>{

@@ -1,3 +1,4 @@
+import enamelUrl from '../assets/enamel.webp';
 import discoUrl from '../assets/disco.webp';
 import flightUrl from '../assets/flight.webp';
 import toysUrl from '../assets/toys.webp';
@@ -23,7 +24,8 @@ export type SpriteKey =
   | 'tool:shuffle'
   | 'icon:coin'
   | 'icon:star'
-  | 'icon:streak';
+  | 'icon:streak'
+  | 'icon:key';
 
 const SPRITE_SIZE = 192;
 const cache = new Map<SpriteKey, HTMLCanvasElement>();
@@ -139,114 +141,11 @@ function drawStarShape(
   ctx.closePath();
 }
 
-// 棋面与斜边共用轮廓，中心浅印单独绘制。三角形以重心为原点。
-const tiles = [
-  {
-    outline: 'M-47 -76H47Q79 -76 79 -44V44Q79 76 47 76H-47Q-79 76 -79 44V-44Q-79 -76 -47 -76Z',
-    stamp: 'M-9 -13C-9 -32 9 -32 9 -13C27 -19 33 -2 15 5C26 20 11 31 0 16C-11 31 -26 20 -15 5C-33 -2 -27 -19 -9 -13ZM-6 0A6 6 0 1 0 6 0A6 6 0 1 0 -6 0Z',
-    rim: '#f6b38a', light: '#e67459', mid: '#C8564C', shade: '#A4473E', depth: '#672927',
-    glint: [-45, -62, -0.14],
-  },
-  {
-    outline: 'M-33 -75H33Q45 -75 51 -64L84 -10Q90 0 84 10L51 64Q45 75 33 75H-33Q-45 75 -51 64L-84 10Q-90 0 -84 -10L-51 -64Q-45 -75 -33 -75Z',
-    stamp: 'M-2 -28Q0 -32 2 -28L8 -18L19 -21Q23 -22 21 -18L18 -8L28 -2Q32 0 28 2L18 8L21 18Q23 22 19 21L8 18L2 28Q0 32 -2 28L-8 18L-19 21Q-23 22 -21 18L-18 8L-28 2Q-32 0 -28 -2L-18 -8L-21 -18Q-23 -22 -19 -21L-8 -18ZM-14 0A14 14 0 1 0 14 0A14 14 0 1 0 -14 0ZM-10 0A10 10 0 1 0 10 0A10 10 0 1 0 -10 0Z',
-    rim: '#ffe2a2', light: '#f5c564', mid: '#E2AE52', shade: '#B98F43', depth: '#80461c',
-    glint: [-51, -45, -1.03],
-  },
-  {
-    outline: 'M-19 -72Q0 -90 19 -72L78 -17Q96 0 78 17L19 72Q0 90 -19 72L-78 17Q-96 0 -78 -17Z',
-    stamp: 'M-23 12C-32 -19 -1 -23 28 -26C26 4 16 30 -14 20Q-2 5 13 -13Q-7 0 -23 12Z',
-    rim: '#bfe5bf', light: '#76c2a1', mid: '#3E9A7F', shade: '#337E68', depth: '#194c45',
-    glint: [-43, -41, -0.75],
-  },
-  {
-    outline: 'M-21 -78Q0 -114 21 -78L81 20Q101 54 62 54H-62Q-101 54 -81 20Z',
-    stamp: 'M0 -33C-5 -22 -25 -6 -25 6A25 24 0 0 0 25 6C25 -6 5 -22 0 -33Z',
-    rim: '#b9d8e6', light: '#79acd1', mid: '#4A7FB6', shade: '#3D6895', depth: '#203b5f',
-    glint: [-38, -41, -1.02],
-  },
-  {
-    outline: 'M-82 0A82 80 0 1 0 82 0A82 80 0 1 0 -82 0Z',
-    stamp: 'M5 -27C-10 -4 6 13 26 7A27 27 0 1 1 5 -27Z',
-    rim: '#efc3cd', light: '#c68eaf', mid: '#9469A8', shade: '#79568A', depth: '#512e4f',
-    glint: [-43, -51, -0.67],
-  },
-];
-
 export function tileColor(id: ColorId): string {
-  return tiles[id].mid;
+  return ['#d8433b', '#f2b632', '#2fa58a', '#3c7fd0', '#8a4fb5'][id];
 }
 
-function drawTile(ctx: CanvasRenderingContext2D, id: number): void {
-  const { outline, stamp, rim, light, mid, shade, depth, glint } = tiles[id];
-  const path = new Path2D(outline);
-  ctx.save();
-  ctx.translate(96, id === 3 ? 108 : 90);
-
-  function layer(scale: number, y: number, fill: string | CanvasGradient, shape = path) {
-    ctx.save();
-    ctx.translate(0, y);
-    ctx.scale(scale, scale);
-    ctx.fillStyle = fill;
-    ctx.fill(shape, 'evenodd');
-    ctx.restore();
-  }
-
-  // 下沿暗部为主色亮度的 82%，压印与木纹仍用深色。
-  const side = ctx.createLinearGradient(-83, 0, 83, 0);
-  side.addColorStop(0, mid);
-  side.addColorStop(0.22, shade);
-  side.addColorStop(0.55, mid);
-  side.addColorStop(0.93, shade);
-  ctx.save();
-  ctx.shadowColor = '#071820aa';
-  ctx.shadowOffsetY = 5;
-  ctx.shadowBlur = 8;
-  layer(1, 11, shade);
-  ctx.restore();
-  layer(1, 8, side);
-
-  const bevel = ctx.createLinearGradient(-28, -69, 41, 66);
-  bevel.addColorStop(0, rim);
-  bevel.addColorStop(0.19, light);
-  bevel.addColorStop(0.49, mid);
-  bevel.addColorStop(0.87, shade);
-  bevel.addColorStop(1, mid);
-  layer(1, 0, bevel);
-
-  const face = ctx.createRadialGradient(-29, -38, 2, 1, 4, 96);
-  face.addColorStop(0, light);
-  face.addColorStop(0.74, mid);
-  face.addColorStop(1, shade);
-  layer(0.88, -2, face);
-
-  // 细木纹只烘焙在漆面内，避开压印和下沿。
-  ctx.save();
-  ctx.translate(0, -2);
-  ctx.scale(0.88, 0.88);
-  ctx.clip(path);
-  ctx.rotate(-0.22);
-  for (const y of [-57, -51, -37, 34, 46, 51, 65]) {
-    ctx.beginPath();
-    ctx.moveTo(-90, y);
-    ctx.bezierCurveTo(-25, y - 13, 22, y + 12, 90, y - 2);
-    ctx.strokeStyle = y % 2 ? '#fff0c916' : depth + '20';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  }
-  ctx.restore();
-  drawGlossHighlight(ctx, glint[0], glint[1], 27, 9, glint[2], 0.28);
-
-  // 短暗边在上，细亮边在下，让浅印沉入棋面。
-  const icon = new Path2D(stamp);
-  const mark = ctx.createLinearGradient(0, -36, 0, 72);
-  mark.addColorStop(0, light);
-  mark.addColorStop(1, rim);
-  layer(1, -4.5, depth + '88', icon);
-  layer(1, 0.5, '#fff1ce94', icon);
-  layer(1, -2, mark, icon);
-  ctx.restore();
-}
+export const enamelAtlas = new Image();
 
 // 木制道具图集和三维模型的透明动画帧。
 const toys = new Image();
@@ -254,10 +153,11 @@ export const flightAtlas = new Image();
 export const discoAtlas = new Image();
 
 export async function loadToys(): Promise<void> {
+  enamelAtlas.src = enamelUrl;
   toys.src = toysUrl;
   flightAtlas.src = flightUrl;
   discoAtlas.src = discoUrl;
-  await Promise.all([toys.decode(), flightAtlas.decode(), discoAtlas.decode()]);
+  await Promise.all([enamelAtlas.decode(), toys.decode(), flightAtlas.decode(), discoAtlas.decode()]);
 }
 
 function drawToy(ctx: CanvasRenderingContext2D, index: number): void {
@@ -906,7 +806,10 @@ function bakeSprite(key: SpriteKey): HTMLCanvasElement {
     case 'animal:2':
     case 'animal:3':
     case 'animal:4':
-      drawTile(ctx, Number(key.slice(-1)));
+    case 'icon:key': {
+      const row = key === 'icon:key' ? 5 : Number(key.slice(-1));
+      ctx.drawImage(enamelAtlas, 0, row * 160, 160, 160, 0, 0, SPRITE_SIZE, SPRITE_SIZE);
+    }
       break;
     case 'power:rocket_h':
     case 'power:rocket_v':

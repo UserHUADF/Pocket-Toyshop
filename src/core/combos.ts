@@ -49,15 +49,13 @@ export function classifyCombo(a: PowerType, b: PowerType): ComboKind {
   return 'copter_bomb';
 }
 
-export const RAINBOW_COMBO_LIMITS = { rocket: 6, bomb: 4, copter: 9 } as const;
-
-/** 交换时取指定颜色，单点或组合时优先选数量多且目标尚未完成的颜色。 */
-function pickRainbowTargets(state: BoardState, preferred?: ColorId, limit = 0) {
+/** 单点照顾未完成的目标，组合选择可转化木片最多的一种颜色。 */
+function pickRainbowTargets(state: BoardState, choice?: ColorId | 'transform') {
   const groups = new Map<ColorId, Pos[]>(state.level.colors.map(color => [color, []]));
   for (const row of state.grid) {
     for (const cell of row) {
       if (!cell.active || cell.blocker || !isAnimal(cell.piece)) continue;
-      if (limit && cell.overlay) continue; // 冰罩下的木片可被击中，但不能抽走转化。
+      if (choice === 'transform' && cell.overlay) continue;
       const color = cell.piece.color;
       if (!groups.has(color)) groups.set(color, []);
       groups.get(color)!.push({ r: cell.r, c: cell.c });
@@ -66,19 +64,16 @@ function pickRainbowTargets(state: BoardState, preferred?: ColorId, limit = 0) {
   const goalColors = new Set(
     state.goals.filter(g => g.type === 'animal' && g.current < g.target).map(g => g.color),
   );
-  let targetColor = preferred ?? state.level.colors[0];
-  if (preferred === undefined) {
-    let best = 0;
-    let bestCount = 0;
-    for (const [color, cells] of groups) {
-      // 组合优先凑足同色道具，能生成的数量相同时优先照顾关卡目标。
-      const count = Math.min(limit, cells.length);
-      const score = cells.length + (goalColors.has(color) ? 4 : 0);
-      if (cells.length && (count > bestCount || (count === bestCount && score > best))) {
-        best = score;
-        bestCount = count;
-        targetColor = color;
-      }
+  if (typeof choice === 'number') return { targetColor: choice, targets: groups.get(choice) ?? [] };
+  let targetColor = state.level.colors[0];
+  let best = 0;
+  // 组合时只在数量相同时优先目标色，单点保留原有的目标权重。
+  const goalBonus = choice === 'transform' ? .5 : 4;
+  for (const [color, cells] of groups) {
+    const score = cells.length + (goalColors.has(color) ? goalBonus : 0);
+    if (cells.length && score > best) {
+      best = score;
+      targetColor = color;
     }
   }
   return { targetColor, targets: groups.get(targetColor) ?? [] };
@@ -305,6 +300,9 @@ export function executePowerChain(
   const queue: PendingPower[] = [...initialQueue];
   const comboMultiplier = 1 + Math.min(6, comboCount - 1) * 0.25;
   let volleySize = 0;
+  let conversionScore = 0;
+  const conversionGoals: GameEvent[] = [];
+  const conversionFloor: Pos[] = [];
 
   function launchPlanes(origin: Pos, seeds: Pos[], count: number, payloadPower?: CopterFlight['payloadPower']) {
     const exclude = new Set(seeds.map(p => posKey(p.r, p.c)));
@@ -416,20 +414,25 @@ export function executePowerChain(
             : comboKind === 'rainbow_bomb'
               ? 'bomb'
               : 'copter';
-        const limit = RAINBOW_COMBO_LIMITS[transformTo] + (hasSuper ? 1 : 0);
-        const { targetColor, targets } = pickRainbowTargets(state, undefined, limit);
-        if (!targets.length) break;
-
-        // 先按本局随机种子筛选，再转化和触发。未选中的木片留在原位。
-        while (targets.length > limit) {
-          targets.splice(Math.floor(nextRandom(state) * targets.length), 1);
+        const { targetColor, targets } = pickRainbowTargets(state, 'transform');
+        // 选色和转化同样会命中地板。先铺好起点，再让每件载荷继续向落点传递。
+        const floor = trySpreadCarpet(state, [...seeds, ...targets]);
+        if (!targets.length) {
+          if (floor.spreadEvent) events.push(floor.spreadEvent, ...floor.goalEvents);
+          break;
         }
+        if (floor.spreadEvent?.type === 'carpet_spread') conversionFloor.push(...floor.spreadEvent.cells);
+        conversionGoals.push(...floor.goalEvents);
+
+        // 激光已表现木片转化，分数与收集进度并入齐发结算，不再重复播放碎裂。
         const createdPowers = targets.map(pos => {
+          const removed = damageCellDirect(state, pos, comboMultiplier);
+          conversionScore += removed.score;
+          conversionGoals.push(...removed.goalEvents);
           const power = transformTo === 'rocket'
             ? nextRandom(state) < 0.5 ? 'rocket_h' : 'rocket_v'
             : transformTo;
           const piece: PowerPiece = { id: allocId(state), kind: 'power', power };
-          state.grid[pos.r][pos.c].piece = null;
           queue.push({ pos, power, alreadyRemoved: true });
           return { pos, piece };
         });
@@ -522,8 +525,8 @@ export function executePowerChain(
     // 选目标时仍逐个扣除耐久，表现时先齐发、再统一播放命中。原有道具的连锁留到下一波。
     if (guard === volleySize) {
       const batch = events.splice(volleyStart);
-      const damage: Extract<GameEvent, { type: 'damage' }> = { type: 'damage', hits: [], waveScore: 0, combo: comboCount };
-      const carpet: Pos[] = [];
+      const damage: Extract<GameEvent, { type: 'damage' }> = { type: 'damage', hits: [], waveScore: conversionScore, combo: comboCount };
+      const carpet = conversionFloor;
       const goals: GameEvent[] = [];
       for (const ev of batch) {
         if (ev.type === 'damage') {
@@ -533,9 +536,9 @@ export function executePowerChain(
         else if (ev.type === 'goal_collect') goals.push(ev);
         else events.push(ev);
       }
-      if (damage.hits.length) events.push(damage);
+      if (damage.hits.length || damage.waveScore) events.push(damage);
       if (carpet.length) events.push({ type: 'carpet_spread', cells: carpet });
-      events.push(...goals);
+      events.push(...conversionGoals, ...goals);
     }
   }
 }

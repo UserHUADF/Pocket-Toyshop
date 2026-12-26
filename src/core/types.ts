@@ -158,6 +158,9 @@ export interface LevelConfig {
     | { r: number; c: number; kind: 'power'; power: PowerType }
   >;
   walls?: Array<{ r: number; c: number; side: keyof Walls }>;
+  /** 固定转盘的左上角坐标，谜局编号从 1 开始。 */
+  dials?: Pos[];
+  puzzle?: number;
   goals: GoalConfig[];
   tutorial?: TutorialStep;
   rewardCoins?: number;
@@ -204,6 +207,7 @@ export type ComboKind =
   | 'rainbow_rainbow';
 
 export type GameEvent =
+  | { type: 'turn'; cells: Pos[] }
   | { type: 'swap'; a: Pos; b: Pos; pieceA?: Piece; pieceB?: Piece; valid: boolean; freeTool?: boolean }
   | { type: 'combo_merge'; from: Pos; to: Pos; powerA: PowerType; powerB: PowerType; comboKind: ComboKind }
   | { type: 'match_merge'; cells: Pos[]; target: Pos; created: PowerPiece; color: ColorId }

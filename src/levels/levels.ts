@@ -6,11 +6,11 @@ export const LEVELS: LevelConfig[] = [
   {
     id: 1,
     name: '庭院初晴',
-    subtitle: '四块同色木片连成直线，合成火箭。',
+    subtitle: '五消出炸弹或彩球，六消必出彩球。',
     difficulty: 'normal',
     rows: 7,
     cols: 7,
-    moves: 15,
+    moves: 11,
     colors: [0, 1, 2, 3],
     layout: [
       '.......',
@@ -22,27 +22,30 @@ export const LEVELS: LevelConfig[] = [
       '.......',
     ],
     presetPieces: [
+      { r: 1, c: 3, kind: 'animal', color: 2 },
       { r: 2, c: 1, kind: 'animal', color: 2 },
       { r: 2, c: 2, kind: 'animal', color: 3 },
       { r: 2, c: 3, kind: 'animal', color: 0 },
       { r: 2, c: 4, kind: 'animal', color: 2 },
+      { r: 2, c: 5, kind: 'animal', color: 3 },
       { r: 3, c: 0, kind: 'animal', color: 2 },
       { r: 3, c: 1, kind: 'animal', color: 0 },
       { r: 3, c: 2, kind: 'animal', color: 0 },
       { r: 3, c: 3, kind: 'animal', color: 1 },
       { r: 3, c: 4, kind: 'animal', color: 0 },
-      { r: 3, c: 5, kind: 'animal', color: 3 },
+      { r: 3, c: 5, kind: 'animal', color: 0 },
       { r: 4, c: 1, kind: 'animal', color: 3 },
       { r: 4, c: 2, kind: 'animal', color: 2 },
       { r: 4, c: 3, kind: 'animal', color: 3 },
       { r: 4, c: 4, kind: 'animal', color: 1 },
+      { r: 4, c: 5, kind: 'animal', color: 3 },
     ],
     goals: [
       { type: 'animal', color: 0, target: 20 },
       { type: 'animal', color: 1, target: 20 },
     ],
     tutorial: {
-      text: '将发光的红色方块向下拖一格，合成横向火箭。',
+      text: '红方块向下拖一格。五消有 20% 机会出彩球。',
       arrow: [{ r: 2, c: 3 }, { r: 3, c: 3 }],
     },
     rewardCoins: 80,
@@ -56,7 +59,7 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'normal',
     rows: 7,
     cols: 7,
-    moves: 16,
+    moves: 11,
     colors: [0, 1, 2, 3],
     layout: [
       '.......',
@@ -78,7 +81,7 @@ export const LEVELS: LevelConfig[] = [
     presetPieces: [{ r: 3, c: 3, kind: 'power', power: 'copter' }],
     goals: [{ type: 'crate', target: 0 }],
     tutorial: {
-      text: '同色拼成 2×2，轻点回旋镖，自动命中一格。',
+      text: '四消随机出回旋镖或火箭。轻点中央的回旋镖打木箱。',
     },
     rewardCoins: 90,
   },
@@ -91,7 +94,7 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'normal',
     rows: 7,
     cols: 7,
-    moves: 15,
+    moves: 11,
     colors: [0, 1, 2, 3],
     layout: [
       '#.....#',
@@ -133,8 +136,8 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'normal',
     rows: 7,
     cols: 7,
-    moves: 22,
-    colors: [0, 1, 2, 3],
+    moves: 13,
+    colors: [0, 1, 2, 3, 4],
     layout: [
       '#.....#',
       '.......',
@@ -168,7 +171,7 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'normal',
     rows: 8,
     cols: 8,
-    moves: 20,
+    moves: 14,
     colors: [0, 1, 2, 3, 4],
     layout: [
       '#......#',
@@ -203,8 +206,8 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'normal',
     rows: 8,
     cols: 8,
-    moves: 20,
-    colors: [0, 1, 2, 3],
+    moves: 14,
+    colors: [0, 1, 2, 3, 4],
     layout: [
       '........',
       '........',
@@ -216,14 +219,14 @@ export const LEVELS: LevelConfig[] = [
       '........',
     ],
     ice: [
-      { r: 2, c: 2, hp: 1 },
+      { r: 2, c: 2, hp: 2 },
       { r: 2, c: 3, hp: 2 },
       { r: 2, c: 4, hp: 2 },
-      { r: 2, c: 5, hp: 1 },
-      { r: 5, c: 2, hp: 1 },
+      { r: 2, c: 5, hp: 2 },
+      { r: 5, c: 2, hp: 2 },
       { r: 5, c: 3, hp: 2 },
       { r: 5, c: 4, hp: 2 },
-      { r: 5, c: 5, hp: 1 },
+      { r: 5, c: 5, hp: 2 },
     ],
     goals: [
       { type: 'ice', target: 0 },
@@ -243,7 +246,7 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'normal',
     rows: 8,
     cols: 8,
-    moves: 22,
+    moves: 15,
     colors: [0, 1, 2, 3, 4],
     layout: [
       '#......#',
@@ -275,12 +278,12 @@ export const LEVELS: LevelConfig[] = [
   {
     id: 8,
     name: '星光码头',
-    subtitle: '把两个星光瓶送到底部的金色出口。',
+    subtitle: '送出两个星光瓶，收集 18 个蓝三角。',
     difficulty: 'normal',
     rows: 8,
     cols: 7,
-    moves: 22,
-    colors: [0, 1, 2, 3],
+    moves: 15,
+    colors: [0, 1, 2, 3, 4],
     layout: [
       'SSSSSSS',
       '.......',
@@ -304,7 +307,10 @@ export const LEVELS: LevelConfig[] = [
       { r: 6, c: 2, hp: 1 },
       { r: 6, c: 4, hp: 1 },
     ],
-    goals: [{ type: 'drop', dropType: 'milk', target: 2 }],
+    goals: [
+      { type: 'drop', dropType: 'milk', target: 2 },
+      { type: 'animal', color: 3, target: 18 },
+    ],
     tutorial: {
       text: '清掉瓶子下方的木箱和木片，让星光瓶落到出口。',
     },
@@ -319,7 +325,7 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'normal',
     rows: 8,
     cols: 8,
-    moves: 24,
+    moves: 14,
     colors: [0, 1, 2, 3, 4],
     layout: [
       '........',
@@ -349,7 +355,7 @@ export const LEVELS: LevelConfig[] = [
     ],
     goals: [
       { type: 'honey', target: 0 },
-      { type: 'animal', color: 1, target: 24 },
+      { type: 'animal', color: 1, target: 32 },
     ],
     tutorial: {
       text: '交换迪斯科球和回旋镖，成批飞出清理蜂蜜。',
@@ -365,7 +371,7 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'hard',
     rows: 8,
     cols: 8,
-    moves: 26,
+    moves: 15,
     colors: [0, 1, 2, 3],
     layout: [
       '........',
@@ -384,10 +390,10 @@ export const LEVELS: LevelConfig[] = [
       { r: 7, c: 4 },
     ],
     crates: [
-      { r: 2, c: 2, hp: 2 },
+      { r: 2, c: 2, hp: 3 },
       { r: 2, c: 5, hp: 2 },
       { r: 5, c: 2, hp: 2 },
-      { r: 5, c: 5, hp: 2 },
+      { r: 5, c: 5, hp: 3 },
       { r: 3, c: 1, hp: 3 },
       { r: 4, c: 6, hp: 3 },
     ],
@@ -402,12 +408,12 @@ export const LEVELS: LevelConfig[] = [
   {
     id: 11,
     name: '橡果木桥',
-    subtitle: '火箭能穿过栅栏，为三颗金橡果开路。',
+    subtitle: '用火箭给三颗金橡果开路，收集 22 个黄六边形。',
     difficulty: 'normal',
     rows: 8,
     cols: 7,
-    moves: 27,
-    colors: [0, 1, 2, 3],
+    moves: 16,
+    colors: [0, 1, 2, 3, 4],
     layout: [
       'SSSSSSS',
       '.......',
@@ -439,7 +445,10 @@ export const LEVELS: LevelConfig[] = [
       { r: 6, c: 3, hp: 2 },
       { r: 6, c: 5, hp: 1 },
     ],
-    goals: [{ type: 'drop', dropType: 'acorn', target: 3 }],
+    goals: [
+      { type: 'drop', dropType: 'acorn', target: 3 },
+      { type: 'animal', color: 1, target: 22 },
+    ],
     rewardCoins: 130,
   },
 
@@ -451,7 +460,7 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'normal',
     rows: 8,
     cols: 8,
-    moves: 22,
+    moves: 16,
     colors: [0, 1, 2, 3, 4],
     layout: [
       '#......#',
@@ -488,7 +497,7 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'normal',
     rows: 8,
     cols: 8,
-    moves: 28,
+    moves: 18,
     colors: [0, 1, 2, 3, 4],
     layout: [
       '........',
@@ -535,8 +544,8 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'normal',
     rows: 8,
     cols: 8,
-    moves: 23,
-    colors: [0, 1, 2, 3],
+    moves: 14,
+    colors: [0, 1, 2, 3, 4],
     layout: [
       '#......#',
       '........',
@@ -578,7 +587,7 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'hard',
     rows: 9,
     cols: 7,
-    moves: 33,
+    moves: 15,
     colors: [0, 1, 2, 3],
     layout: [
       'SSSSSSS',
@@ -597,17 +606,17 @@ export const LEVELS: LevelConfig[] = [
       { r: 0, c: 6, dropType: 'milk' },
     ],
     crates: [
-      { r: 2, c: 2, hp: 1 },
+      { r: 2, c: 2, hp: 2 },
       { r: 2, c: 3, hp: 2 },
-      { r: 2, c: 4, hp: 1 },
-      { r: 5, c: 2, hp: 1 },
-      { r: 5, c: 3, hp: 1 },
-      { r: 5, c: 4, hp: 1 },
+      { r: 2, c: 4, hp: 2 },
+      { r: 5, c: 2, hp: 2 },
+      { r: 5, c: 3, hp: 2 },
+      { r: 5, c: 4, hp: 2 },
     ],
     ice: [
-      { r: 7, c: 2, hp: 1 },
-      { r: 7, c: 3, hp: 1 },
-      { r: 7, c: 4, hp: 1 },
+      { r: 7, c: 2, hp: 2 },
+      { r: 7, c: 3, hp: 2 },
+      { r: 7, c: 4, hp: 2 },
     ],
     goals: [
       { type: 'drop', dropType: 'milk', target: 3 },
@@ -624,8 +633,8 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'normal',
     rows: 8,
     cols: 8,
-    moves: 22,
-    colors: [0, 1, 2, 3],
+    moves: 14,
+    colors: [0, 1, 2, 3, 4],
     layout: [
       '........',
       '........',
@@ -670,7 +679,7 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'normal',
     rows: 8,
     cols: 8,
-    moves: 33,
+    moves: 15,
     colors: [0, 1, 2, 3, 4],
     layout: [
       'SSSSSSSS',
@@ -688,11 +697,11 @@ export const LEVELS: LevelConfig[] = [
     ],
     ice: [
       { r: 3, c: 2, hp: 2 },
-      { r: 3, c: 3, hp: 1 },
-      { r: 3, c: 4, hp: 1 },
+      { r: 3, c: 3, hp: 2 },
+      { r: 3, c: 4, hp: 2 },
       { r: 3, c: 5, hp: 2 },
-      { r: 5, c: 2, hp: 1 },
-      { r: 5, c: 5, hp: 1 },
+      { r: 5, c: 2, hp: 2 },
+      { r: 5, c: 5, hp: 2 },
     ],
     goals: [
       { type: 'drop', dropType: 'acorn', target: 2 },
@@ -709,7 +718,7 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'hard',
     rows: 9,
     cols: 7,
-    moves: 29,
+    moves: 17,
     colors: [0, 1, 2, 3, 4],
     layout: [
       '#.....#',
@@ -756,7 +765,7 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'hard',
     rows: 8,
     cols: 9,
-    moves: 35,
+    moves: 20,
     colors: [0, 1, 2, 3, 4],
     layout: [
       '....#....',
@@ -773,10 +782,10 @@ export const LEVELS: LevelConfig[] = [
       { r: 4, c: 7, kind: 'power', power: 'copter' },
     ],
     crates: [
-      { r: 0, c: 0, hp: 1 },
-      { r: 0, c: 8, hp: 1 },
-      { r: 7, c: 0, hp: 1 },
-      { r: 7, c: 8, hp: 1 },
+      { r: 0, c: 0, hp: 2 },
+      { r: 0, c: 8, hp: 2 },
+      { r: 7, c: 0, hp: 2 },
+      { r: 7, c: 8, hp: 2 },
       { r: 3, c: 4, hp: 3 },
       { r: 4, c: 4, hp: 3 },
     ],
@@ -808,8 +817,8 @@ export const LEVELS: LevelConfig[] = [
     difficulty: 'super_hard',
     rows: 8,
     cols: 7,
-    moves: 30,
-    colors: [0, 1, 2, 3],
+    moves: 14,
+    colors: [0, 1, 2, 3, 4],
     layout: [
       'SSSSSSS',
       '.......',
@@ -829,14 +838,16 @@ export const LEVELS: LevelConfig[] = [
       { r: 6, c: 3 },
     ],
     crates: [
-      { r: 3, c: 1, hp: 2 },
-      { r: 3, c: 5, hp: 2 },
+      { r: 3, c: 1, hp: 3 },
+      { r: 3, c: 5, hp: 3 },
       { r: 5, c: 1, hp: 3 },
       { r: 5, c: 5, hp: 3 },
-      { r: 6, c: 2, hp: 2 },
-      { r: 6, c: 4, hp: 2 },
+      { r: 6, c: 2, hp: 3 },
+      { r: 6, c: 4, hp: 3 },
     ],
     honey: [
+      { r: 2, c: 1 },
+      { r: 2, c: 5 },
       { r: 4, c: 2 },
       { r: 4, c: 4 },
     ],
@@ -874,7 +885,7 @@ export function getLevelById(id: number): LevelConfig {
     name: ['风铃', '水岸', '枫叶', '雪夜'][chapter % 4] + ['邮局', '糖铺', '车站', '小径', '货栈'][theme],
     difficulty: finale ? 'super_hard' : id % 5 === 3 || (tier >= 3 && id % 5 === 4) ? 'hard' : 'normal',
     rows, cols, layout: Array(rows).fill('.'.repeat(cols)),
-    moves: [28, 27, 29, 35, 34][theme] - Math.floor(tier / 3) - (finale ? 3 : 0),
+    moves: (theme < 3 ? 18 : 19) - (finale ? 2 : 0),
     colors,
     goals: [{ type: 'animal', color, target }],
     rewardCoins: 150 + tier * 10 + (finale ? 50 : 0),
@@ -895,8 +906,9 @@ export function getLevelById(id: number): LevelConfig {
     const [p] = slots.splice(pick(slots.length), 1);
     return [p, { r: rows - 1 - p.r, c: cols - 1 - p.c }];
   }).flat();
+  const doubleLayers = 4 + (tier >= 2 ? 2 : 0) + (finale ? 2 : 0);
   const obstacles = pairs(3 + Math.floor(tier / 3)).map((p, i) =>
-    ({ ...p, hp: i < 4 ? 2 as const : 1 as const }));
+    ({ ...p, hp: i < doubleLayers ? 2 as const : 1 as const }));
   if (theme === 1 || theme === 3) {
     level.clouds = obstacles;
     level.goals.push({ type: 'cloud', target: 0 });

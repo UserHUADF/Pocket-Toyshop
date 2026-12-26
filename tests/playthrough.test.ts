@@ -73,16 +73,15 @@ function playMatchWithBot(
 
 describe('端到端整体游玩流程与平衡性仿真测试', () => {
   it('第 1~3 关教学关与双道具组合开局流程顺畅且可顺利通关', () => {
-    // 第 1 关：教学第一步必须 100% 精准合成横向火箭（不会意外变成 5 连）
+    // 第 1 关：按箭头交换，恰好五消并合成炸弹或彩球
     const lvl1 = LEVELS[0];
     const s1 = initLevel(lvl1, { seed: 101 });
     const [a1, b1] = lvl1.tutorial!.arrow!;
     const firstMove = performSwap(s1, a1, b1);
     expect(firstMove.valid).toBe(true);
     const mergeEv = firstMove.events.find(e => e.type === 'match_merge');
-    expect(mergeEv && mergeEv.type === 'match_merge' ? mergeEv.created.power : null).toBe(
-      'rocket_h',
-    );
+    expect(mergeEv?.cells).toHaveLength(5);
+    expect(mergeEv).toMatchObject({ target: b1, created: { power: expect.stringMatching(/^(bomb|rainbow)$/) } });
 
     // 跑完整第 1 关
     const r1 = playMatchWithBot(0, { seed: 202 });

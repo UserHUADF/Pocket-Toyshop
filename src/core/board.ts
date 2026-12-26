@@ -74,6 +74,23 @@ export function canPieceMove(cell: Cell): boolean {
   return true;
 }
 
+// 从左上起按顺时针取格，预览、实际转动和动画共用同一顺序。
+export function dialCorners({ r, c }: Pos): Pos[] {
+  return [{ r, c }, { r, c: c + 1 }, { r: r + 1, c: c + 1 }, { r: r + 1, c }];
+}
+
+export function dialCells(state: BoardState, key: Pos): Cell[] | null {
+  if (!state.level.dials?.some(p => p.r === key.r && p.c === key.c)) return null;
+  const corners = dialCorners(key);
+  const cells: Cell[] = [];
+  for (const [i, p] of corners.entries()) {
+    const cell = getCell(state, p.r, p.c);
+    if (!cell || !canPieceMove(cell) || hasWallBetween(state, p, corners[(i + 1) % 4])) return null;
+    cells.push(cell);
+  }
+  return cells;
+}
+
 /** 该格是否可以作为掉落的目标空位 */
 export function isFallEmpty(cell: Cell): boolean {
   return cell.active && !cell.blocker && !cell.piece && !cell.overlay;
@@ -303,7 +320,34 @@ export function createBoardState(
   return state;
 }
 
+/** 起点按传入颜色计算，填色和重排时它还可能是空格。 */
+export function connectedColorGroup(state: BoardState, start: Cell, color: ColorId): Set<Cell> {
+  const group = new Set([start]);
+  for (const cell of group) {
+    const { r, c } = cell;
+    for (const next of [state.grid[r - 1]?.[c], state.grid[r + 1]?.[c], state.grid[r][c - 1], state.grid[r][c + 1]]) {
+      if (next && !group.has(next) && getMatchableColor(next) === color && !hasWallBetween(state, cell, next)) {
+        group.add(next);
+      }
+    }
+  }
+  return group;
+}
+
 export function createsMatchAt(state: BoardState, r: number, c: number, color: ColorId): boolean {
+  return isMatchingGroup(state, connectedColorGroup(state, state.grid[r][c], color), color);
+}
+
+export function isMatchingGroup(state: BoardState, group: Set<Cell>, color: ColorId): boolean {
+  if (group.size >= 6) return true;
+  if (group.size < 3) return false;
+  for (const { r, c } of group) {
+    if (hasLineOrSquareAt(state, r, c, color)) return true;
+  }
+  return false;
+}
+
+function hasLineOrSquareAt(state: BoardState, r: number, c: number, color: ColorId): boolean {
   // 预设方块可能在待填位置的任意一侧，须同时检查两端及中间补成的三连。
   const here = { r, c };
   const connects = (from: Pos, to: Pos) => {

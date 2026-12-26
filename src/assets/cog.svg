@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-50 -50 100 100">
+  <defs>
+    <linearGradient id="brass" x1=".35" y1="0" x2=".65" y2="1">
+      <stop stop-color="#ffe8a2"/><stop offset=".16" stop-color="#dea454"/><stop offset=".4" stop-color="#96502b"/>
+      <stop offset=".54" stop-color="#ffd781"/><stop offset=".72" stop-color="#c58435"/><stop offset="1" stop-color="#7a401e"/>
+    </linearGradient>
+    <path id="teeth" d="M0 -42H4L6 -48L14 -46L15 -39L20 -37L25 -41L32 -36L30 -30L34 -25L41 -24L45 -17L40 -12L42 -7L48 -4V4L41 7L0 0Z"/>
+    <circle id="pin" cy="-36.8" r="1.65" fill="#fff2b6" stroke="#9a4f1b" stroke-width=".7"/>
+  </defs>
+  <g fill="url(#brass)" stroke="#62331c" stroke-width="2" stroke-linejoin="round">
+    <use href="#teeth"/><use href="#teeth" transform="rotate(90)"/><use href="#teeth" transform="rotate(180)"/><use href="#teeth" transform="rotate(270)"/>
+    <circle r="42.5" stroke="#874319" stroke-width="1"/>
+  </g>
+  <circle r="40.3" fill="none" stroke="#ffe595" stroke-width="1.8"/>
+  <circle r="34" fill="#4a2320"/>
+  <g><use href="#pin"/><use href="#pin" transform="rotate(45)"/><use href="#pin" transform="rotate(90)"/><use href="#pin" transform="rotate(135)"/><use href="#pin" transform="rotate(180)"/><use href="#pin" transform="rotate(225)"/><use href="#pin" transform="rotate(270)"/><use href="#pin" transform="rotate(315)"/></g>
+</svg>

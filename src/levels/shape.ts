@@ -1,4 +1,4 @@
-import { createBoardState, hasWallBetween } from '../core/board';
+import { createBoardState, dialCorners, hasWallBetween } from '../core/board';
 import type { BoardState, LevelConfig } from '../core/types';
 
 // 每行或每列向内退的格数。两侧同向形成对称轮廓，反向形成错开的台阶。
@@ -45,13 +45,25 @@ function fits(layout: string[], walls?: BoardState): boolean {
 }
 
 /** 仅变更内置关卡轮廓，不改动原始关卡或消耗局内随机数。 */
-export function shapeLevel(level: LevelConfig, seed: number): LevelConfig {
+export function shapeLevel(template: LevelConfig, seed: number): LevelConfig {
+  const level = structuredClone(template);
+  // 横屏两侧各添一列，整行生成口和出口延伸到新边界。
+  level.cols += 2;
+  level.layout = level.layout.map(row => {
+    const edge = row[0] === 'S' || row[0] === 'E' ? row[0] : '.';
+    return edge + row + edge;
+  });
+  const fixed = [level.ice, level.clouds, level.honey, level.carpet, level.crates,
+    level.presetPieces, level.tutorial?.arrow, level.tutorial?.highlight];
+  for (const items of [...fixed, level.walls, level.drops]) {
+    for (const p of items ?? []) p.c++;
+  }
+
   const { rows, cols } = level;
   const walls = level.walls?.length ? createBoardState(level, { seed }) : undefined;
   const base = level.layout;
   const locked = base.map(row => [...row].map(ch => ch === 'S' || ch === 'E'));
-  for (const items of [level.ice, level.clouds, level.honey, level.carpet, level.crates,
-    level.presetPieces, level.tutorial?.arrow, level.tutorial?.highlight]) {
+  for (const items of fixed) {
     for (const { r, c } of items ?? []) locked[r][c] = true;
   }
   for (const { r, c, side } of level.walls ?? []) {
@@ -64,10 +76,8 @@ export function shapeLevel(level: LevelConfig, seed: number): LevelConfig {
     for (const row of locked) row[c] = true;
   }
 
-  // 两侧有星光瓶时，保留直落通道，只延伸内侧的凹槽。
-  const sideLanes = level.drops?.some(d => d.c === 0 || d.c === cols - 1);
   const baseArea = base.join('').replaceAll('#', '').length;
-  // 7×7、7×8、8×8 分别以 38、42、47 格为中心选择轮廓。
+  // 7×9、7×10、8×10 分别以 46、50、56 格为中心选择轮廓。
   const target = Math.round(rows * cols * .56) + 11;
   const choices = new Map<string, { layout: string[]; distance: number }>();
   for (const edge of edges) {
@@ -83,18 +93,15 @@ export function shapeLevel(level: LevelConfig, seed: number): LevelConfig {
           for (const end of [false, true]) {
             const depth = Number(edge[end && reverse ? edge.length - 1 - i : i]);
             for (let d = 0; d < depth; d++) {
-              const offset = sideLanes ? 1 : d;
-              const j = end ? width - 1 - offset : offset;
+              const j = end ? width - 1 - d : d;
               const r = vertical ? j : k;
               const c = vertical ? k : j;
               if (locked[r][c]) break;
               if (cells[r][c] !== '#') cut++;
               cells[r][c] = '#';
-              if (sideLanes) break;
             }
           }
         }
-        if (sideLanes && cut > 3) continue;
         const layout = cells.map(row => row.join(''));
         const key = layout.join('/');
         if (choices.has(key) || !fits(layout, walls)) continue;
@@ -105,8 +112,26 @@ export function shapeLevel(level: LevelConfig, seed: number): LevelConfig {
 
   // 在接近目标面积的轮廓中抽取。运送关保留全部出口，允许多留几格。
   const layouts = [...choices.values()].sort((a, b) => a.distance - b.distance).slice(0, 24);
-  if (!layouts.length) return level;
   const candidates = layouts.filter(({ distance }, i) => i < 4 || distance <= 3);
-  const index = ((seed >>> 0) + level.id * 7) % candidates.length;
-  return { ...level, layout: candidates[index].layout };
+  if (candidates.length) {
+    const index = ((seed >>> 0) + level.id * 7) % candidates.length;
+    level.layout = candidates[index].layout;
+  }
+
+  // 每章的第 1、3 关挑选靠近中心的完整空地，不改轮廓或消耗掉落随机数。
+  if (level.id >= 6 && (level.id % 5 === 1 || level.id % 5 === 3)) {
+    const forbidden = [...level.crates ?? [], ...level.ice ?? [], ...level.clouds ?? [], ...level.honey ?? []];
+    let best = Infinity;
+    for (let r = 0; r < rows - 1; r++) for (let c = 0; c < cols - 1; c++) {
+      const distance = Math.abs(r + 1 - rows / 2) + Math.abs(c + 1 - cols / 2);
+      if (distance >= best) continue;
+      const ring = dialCorners({ r, c });
+      if (ring.some((p, i) => level.layout[p.r][p.c] !== '.'
+        || forbidden.some(q => q.r === p.r && q.c === p.c)
+        || (walls && hasWallBetween(walls, p, ring[(i + 1) % 4])))) continue;
+      best = distance;
+      level.dials = [{ r, c }];
+    }
+  }
+  return level;
 }

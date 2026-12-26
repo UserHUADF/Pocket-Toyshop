@@ -13,13 +13,14 @@ import {
   areGoalsComplete,
   canPieceMove,
   createBoardState,
+  dialCells,
   getCell,
   hasWallBetween,
   isAnimal,
   isPower,
   nextRandom,
 } from './board';
-import { findBestHint, findMatches } from './matcher';
+import { findBestHint, findMatches, swapMatched } from './matcher';
 import { PendingPower, executePowerChain } from './combos';
 import { collectDropsAtExits, resolveGravity, shuffleAnimals } from './gravity';
 import {
@@ -32,7 +33,7 @@ import {
 export const MOVE_GIFT_CHANCE = 0.05;
 
 export function collectMoveGift(state: BoardState): boolean {
-  if (state.status !== 'playing' || !state.moveGiftReady) return false;
+  if (state.level.puzzle || state.status !== 'playing' || !state.moveGiftReady) return false;
   state.moveGiftReady = false;
   state.movesLeft += 2;
   return true;
@@ -47,7 +48,7 @@ export function initLevel(
   },
 ): BoardState {
   const state = createBoardState(level, options);
-  if (findBestHint(state) === null) {
+  if (!level.puzzle && findBestHint(state) === null && !findMatches(state).length) {
     shuffleAnimals(state);
   }
   return state;
@@ -65,7 +66,7 @@ function settleCascades(
   let safety = 0;
 
   while (safety++ < 40) {
-    const groups = findMatches(state, moved);
+    const groups = findMatches(state, moved, state);
     moved = [];
     if (groups.length === 0) break;
 
@@ -194,6 +195,8 @@ function finalizeTurn(
     const { fallMoves, dropEvents } = resolveGravity(state);
     if (fallMoves.length > 0) events.push({ type: 'fall', moves: fallMoves });
     events.push(...dropEvents);
+    // 转盘可以直接把瓶子送进出口，收瓶后补入的棋子仍属于这一步。
+    settleCascades(state, [], 0, events);
   }
 
   // 若目标已全部达成，直接胜利（不再蔓延蜂蜜）
@@ -217,7 +220,7 @@ function finalizeTurn(
 
   // 死锁自动重排
   let shuffled = false;
-  if (findBestHint(state) === null) {
+  if (!state.level.puzzle && findBestHint(state) === null) {
     const moves = shuffleAnimals(state);
     if (moves.length > 0) {
       events.push({ type: 'shuffle', moves });
@@ -225,7 +228,7 @@ function finalizeTurn(
     }
   }
   // 依照开局种子与实际步序独立抽取，不消耗棋盘的随机序列。
-  if (consumedMove && !state.moveGiftReady && state.moveGiftsOffered < 3) {
+  if (consumedMove && !state.level.puzzle && !state.moveGiftReady && state.moveGiftsOffered < 3) {
     const rngState = state.moveGiftSeed + Math.imul(state.movesUsed, 0x9e3779b9);
     if (nextRandom({ rngState }) < MOVE_GIFT_CHANCE) {
       state.moveGiftReady = true;
@@ -235,204 +238,105 @@ function finalizeTurn(
   return shuffled;
 }
 
-/** 核心操作 1：玩家滑动或点选交换相邻两格 */
-export function performSwap(state: BoardState, a: Pos, b: Pos): StepResult {
-  if (state.status !== 'playing') {
-    return { valid: false, events: [], scoreGained: 0, status: state.status, shuffled: false };
-  }
-  const ca = getCell(state, a.r, a.c);
-  const cb = getCell(state, b.r, b.c);
-  if (!ca || !cb || !canPieceMove(ca) || !canPieceMove(cb)) {
-    return { valid: false, events: [], scoreGained: 0, status: state.status, shuffled: false };
-  }
-  if (hasWallBetween(state, a, b)) {
-    return { valid: false, events: [], scoreGained: 0, status: state.status, shuffled: false };
-  }
-
-  const startScore = state.score;
-  const events: GameEvent[] = [];
-  const pa = ca.piece!;
-  const pb = cb.piece!;
-
-  // 情况 A：双道具超级组合（任意相邻双道具可直接融合！）
-  if (isPower(pa) && isPower(pb)) {
-    state.honeyHitThisTurn = false;
-    state.movesLeft--;
-    state.movesUsed++;
-    events.push({ type: 'swap', a, b, pieceA: pa, pieceB: pb, valid: true });
-
-    executePowerChain(state, [], 1, events, {
-      from: a,
-      to: b,
-      powerA: pa.power,
-      powerB: pb.power,
-    });
-
-    const { fallMoves, dropEvents } = resolveGravity(state);
-    if (fallMoves.length > 0) events.push({ type: 'fall', moves: fallMoves });
-    events.push(...dropEvents);
-
-    settleCascades(state, [], 1, events);
-    const shuffled = finalizeTurn(state, events, true);
-    return {
-      valid: true,
-      events,
-      scoreGained: state.score - startScore,
-      status: state.status,
-      shuffled,
-    };
-  }
-
-  // 情况 B：彩虹球与普通动物交换
-  const rainbowWithAnimal =
-    (isPower(pa) && (pa.power === 'rainbow' || pa.power === 'super_rainbow') && isAnimal(pb)) ||
-    (isPower(pb) && (pb.power === 'rainbow' || pb.power === 'super_rainbow') && isAnimal(pa));
-
-  if (rainbowWithAnimal) {
-    state.honeyHitThisTurn = false;
-    state.movesLeft--;
-    state.movesUsed++;
-    events.push({ type: 'swap', a, b, pieceA: pa, pieceB: pb, valid: true });
-
-    // 交换位置后激活彩虹球
-    ca.piece = pb;
-    cb.piece = pa;
-    const rainbowPos = isPower(pa) ? b : a;
-    const rainbowPower = isPower(pa) ? pa.power : (pb as PowerPiece).power;
-    const targetColor = isAnimal(pa) ? pa.color : (pb as { color: 0 | 1 | 2 | 3 | 4 }).color;
-
-    executePowerChain(
-      state,
-      [{ pos: rainbowPos, power: rainbowPower, targetColor }],
-      1,
-      events,
-    );
-
-    const { fallMoves, dropEvents } = resolveGravity(state);
-    if (fallMoves.length > 0) events.push({ type: 'fall', moves: fallMoves });
-    events.push(...dropEvents);
-
-    settleCascades(state, [], 1, events);
-    const shuffled = finalizeTurn(state, events, true);
-    return {
-      valid: true,
-      events,
-      scoreGained: state.score - startScore,
-      status: state.status,
-      shuffled,
-    };
-  }
-
-  // 情况 C：单道具与普通块交换（Township 中合法，交换后立刻在落点激活该道具！）
-  if (isPower(pa) || isPower(pb)) {
-    state.honeyHitThisTurn = false;
-    state.movesLeft--;
-    state.movesUsed++;
-    events.push({ type: 'swap', a, b, pieceA: pa, pieceB: pb, valid: true });
-
-    ca.piece = pb;
-    cb.piece = pa;
-
-    const powerPos = isPower(pa) ? b : a;
-    const powerType = isPower(pa) ? pa.power : (pb as PowerPiece).power;
-
-    executePowerChain(state, [{ pos: powerPos, power: powerType }], 1, events);
-
-    // 道具可能已清除交换形成的匹配，此时须先下落补齐。
-    if (findMatches(state, [a, b]).length > 0) {
-      settleCascades(state, [a, b], 1, events);
-    } else {
-      const { fallMoves, dropEvents } = resolveGravity(state);
-      if (fallMoves.length > 0) events.push({ type: 'fall', moves: fallMoves });
-      events.push(...dropEvents);
-      settleCascades(state, [], 1, events);
-    }
-
-    const shuffled = finalizeTurn(state, events, true);
-    return {
-      valid: true,
-      events,
-      scoreGained: state.score - startScore,
-      status: state.status,
-      shuffled,
-    };
-  }
-
-  // 情况 D：普通交换（检查是否产生三消/2×2）
-  ca.piece = pb;
-  cb.piece = pa;
-  const groups = findMatches(state, [b, a]);
-
-  if (groups.length === 0) {
-    // 无效交换回弹，不扣步数
-    ca.piece = pa;
-    cb.piece = pb;
-    events.push({ type: 'swap', a, b, pieceA: pa, pieceB: pb, valid: false });
-    return { valid: false, events, scoreGained: 0, status: state.status, shuffled: false };
-  }
-
-  state.honeyHitThisTurn = false;
-  state.movesLeft--;
-  state.movesUsed++;
-  events.push({ type: 'swap', a, b, pieceA: pa, pieceB: pb, valid: true });
-
-  settleCascades(state, [b, a], 0, events);
-  const shuffled = finalizeTurn(state, events, true);
-
-  return {
-    valid: true,
-    events,
-    scoreGained: state.score - startScore,
-    status: state.status,
-    shuffled,
-  };
+function rejected(state: BoardState, events: GameEvent[] = []): StepResult {
+  return { valid: false, events, scoreGained: 0, status: state.status, shuffled: false };
 }
 
-/** 核心操作 2：单击/双击棋盘上的单个道具直接触发 */
-export function performTapPower(state: BoardState, pos: Pos): StepResult {
-  if (state.status !== 'playing') {
-    return { valid: false, events: [], scoreGained: 0, status: state.status, shuffled: false };
-  }
-  const cell = getCell(state, pos.r, pos.c);
-  if (!cell || !canPieceMove(cell) || !isPower(cell.piece)) {
-    return { valid: false, events: [], scoreGained: 0, status: state.status, shuffled: false };
-  }
-
-  const startScore = state.score;
-  const events: GameEvent[] = [];
+function spendMove(state: BoardState): void {
   state.honeyHitThisTurn = false;
   state.movesLeft--;
   state.movesUsed++;
+}
 
+// 有落子匹配时先合成，其余情况由道具造成空格，先补棋再连消。
+function resolveTurn(
+  state: BoardState, events: GameEvent[], startScore: number,
+  consumedMove: boolean, moved: Pos[] = [], combo = 1,
+): StepResult {
+  if (!moved.length) {
+    const { fallMoves, dropEvents } = resolveGravity(state);
+    if (fallMoves.length) events.push({ type: 'fall', moves: fallMoves });
+    events.push(...dropEvents);
+  }
+  settleCascades(state, moved, combo, events);
+  const shuffled = finalizeTurn(state, events, consumedMove);
+  return { valid: true, events, scoreGained: state.score - startScore, status: state.status, shuffled };
+}
+
+export function performTurn(state: BoardState, key: Pos): StepResult {
+  const cells = dialCells(state, key);
+  if (!cells || state.status !== 'playing' || state.movesLeft <= 0) return rejected(state);
+  const moved = cells.map(({ r, c }) => ({ r, c }));
+  const pieces = cells.map(cell => cell.piece);
+  spendMove(state);
+  for (let i = 0; i < cells.length; i++) cells[(i + 1) % 4].piece = pieces[i];
+  return resolveTurn(state, [{ type: 'turn', cells: moved }], state.score, true, moved, 0);
+}
+
+export function performSwap(state: BoardState, a: Pos, b: Pos): StepResult {
+  const ca = getCell(state, a.r, a.c);
+  const cb = getCell(state, b.r, b.c);
+  if (state.status !== 'playing' || state.movesLeft <= 0 || !ca || !cb || !canPieceMove(ca) || !canPieceMove(cb)
+    || hasWallBetween(state, a, b)) return rejected(state);
+
+  const startScore = state.score;
+  const pa = ca.piece!, pb = cb.piece!;
+  if (state.level.puzzle && !(state.level.puzzle > 3 && isPower(pa) && isPower(pb))) return rejected(state);
+  const swap: GameEvent = { type: 'swap', a, b, pieceA: pa, pieceB: pb, valid: true };
+  const events: GameEvent[] = [swap];
+  if (isPower(pa) && isPower(pb)) {
+    spendMove(state);
+    executePowerChain(state, [], 1, events, { from: a, to: b, powerA: pa.power, powerB: pb.power });
+    return resolveTurn(state, events, startScore, true);
+  }
+
+  ca.piece = pb;
+  cb.piece = pa;
+  const power = isPower(pa) ? pa : isPower(pb) ? pb : null;
+  if (power) {
+    spendMove(state);
+    const other = power === pa ? pb : pa;
+    const pos = power === pa ? b : a;
+    const pickColor = power.power === 'rainbow' || power.power === 'super_rainbow';
+    const targetColor = pickColor && isAnimal(other) ? other.color : undefined;
+    executePowerChain(state, [{ pos, power: power.power, targetColor }], 1, events);
+    // 普通道具发动后仍可能留下刚换出的三连。指定颜色的彩球先清完再补棋。
+    const moved = targetColor === undefined && findMatches(state, [a, b]).length ? [a, b] : [];
+    return resolveTurn(state, events, startScore, true, moved);
+  }
+
+  if (!swapMatched(state, ca, cb)) {
+    ca.piece = pa;
+    cb.piece = pb;
+    swap.valid = false;
+    return rejected(state, events);
+  }
+  spendMove(state);
+  return resolveTurn(state, events, startScore, true, [b, a], 0);
+}
+
+export function performTapPower(state: BoardState, pos: Pos): StepResult {
+  const cell = getCell(state, pos.r, pos.c);
+  if (state.level.puzzle || state.status !== 'playing' || state.movesLeft <= 0 || !cell || !canPieceMove(cell) || !isPower(cell.piece)) return rejected(state);
+
+  const startScore = state.score;
+  const events: GameEvent[] = [];
+  spendMove(state);
   executePowerChain(state, [{ pos, power: cell.piece.power }], 1, events);
-
-  const { fallMoves, dropEvents } = resolveGravity(state);
-  if (fallMoves.length > 0) events.push({ type: 'fall', moves: fallMoves });
-  events.push(...dropEvents);
-
-  settleCascades(state, [], 1, events);
-  const shuffled = finalizeTurn(state, events, true);
-
-  return {
-    valid: true,
-    events,
-    scoreGained: state.score - startScore,
-    status: state.status,
-    shuffled,
-  };
+  return resolveTurn(state, events, startScore, true);
 }
 
 /** 局内工具 1：小锤子敲击任意单格（不耗步数！） */
 export function useHammerTool(state: BoardState, pos: Pos): StepResult {
-  if (state.status !== 'playing') {
-    return { valid: false, events: [], scoreGained: 0, status: state.status, shuffled: false };
+  if (state.level.puzzle || state.status !== 'playing') {
+    return rejected(state);
   }
   const cell = getCell(state, pos.r, pos.c);
   if (!cell || !cell.active) {
-    return { valid: false, events: [], scoreGained: 0, status: state.status, shuffled: false };
+    return rejected(state);
   }
   if (!cell.overlay && !cell.blocker && (!cell.piece || cell.piece.kind === 'drop')) {
-    return { valid: false, events: [], scoreGained: 0, status: state.status, shuffled: false };
+    return rejected(state);
   }
 
   const startScore = state.score;
@@ -455,33 +359,20 @@ export function useHammerTool(state: BoardState, pos: Pos): StepResult {
     );
   }
 
-  const { fallMoves, dropEvents } = resolveGravity(state);
-  if (fallMoves.length > 0) events.push({ type: 'fall', moves: fallMoves });
-  events.push(...dropEvents);
-
-  settleCascades(state, [], 1, events);
-  const shuffled = finalizeTurn(state, events, false);
-
-  return {
-    valid: true,
-    events,
-    scoreGained: state.score - startScore,
-    status: state.status,
-    shuffled,
-  };
+  return resolveTurn(state, events, startScore, false);
 }
 
 /** 横扫整行或纵扫整列，清除和连锁与单发火箭相同，不消耗步数。 */
 export function useLineTool(state: BoardState, pos: Pos, axis: 'h' | 'v'): StepResult {
-  if (state.status !== 'playing' || !getCell(state, pos.r, pos.c)?.active) {
-    return { valid: false, events: [], scoreGained: 0, status: state.status, shuffled: false };
+  if (state.level.puzzle || state.status !== 'playing' || !getCell(state, pos.r, pos.c)?.active) {
+    return rejected(state);
   }
   const line = axis === 'h' ? state.grid[pos.r] : state.grid.map(row => row[pos.c]);
   const hasTarget = line.some(cell =>
     cell.active && (cell.overlay || cell.blocker || isAnimal(cell.piece) || isPower(cell.piece)),
   );
   if (!hasTarget) {
-    return { valid: false, events: [], scoreGained: 0, status: state.status, shuffled: false };
+    return rejected(state);
   }
 
   const startScore = state.score;
@@ -489,26 +380,21 @@ export function useLineTool(state: BoardState, pos: Pos, axis: 'h' | 'v'): StepR
   // 工具来自棋盘外，落点原有的道具仍须承受这次打击并触发。
   executePowerChain(state, [{ pos, power: axis === 'h' ? 'rocket_h' : 'rocket_v', alreadyRemoved: true }], 1, events);
 
-  const { fallMoves, dropEvents } = resolveGravity(state);
-  if (fallMoves.length > 0) events.push({ type: 'fall', moves: fallMoves });
-  events.push(...dropEvents);
-  settleCascades(state, [], 1, events);
-  const shuffled = finalizeTurn(state, events, false);
-  return { valid: true, events, scoreGained: state.score - startScore, status: state.status, shuffled };
+  return resolveTurn(state, events, startScore, false);
 }
 
 /** 局内工具 2：园艺手套强制交换相邻两格（不耗步数，即使不成三连也保留换位！） */
 export function useGloveTool(state: BoardState, a: Pos, b: Pos): StepResult {
-  if (state.status !== 'playing') {
-    return { valid: false, events: [], scoreGained: 0, status: state.status, shuffled: false };
+  if (state.level.puzzle || state.status !== 'playing') {
+    return rejected(state);
   }
   const ca = getCell(state, a.r, a.c);
   const cb = getCell(state, b.r, b.c);
   if (!ca || !cb || !canPieceMove(ca) || !canPieceMove(cb)) {
-    return { valid: false, events: [], scoreGained: 0, status: state.status, shuffled: false };
+    return rejected(state);
   }
-  if (Math.abs(a.r - b.r) + Math.abs(a.c - b.c) !== 1) {
-    return { valid: false, events: [], scoreGained: 0, status: state.status, shuffled: false };
+  if (hasWallBetween(state, a, b)) {
+    return rejected(state);
   }
 
   const startScore = state.score;
@@ -525,34 +411,21 @@ export function useGloveTool(state: BoardState, a: Pos, b: Pos): StepResult {
       powerA: pa.power,
       powerB: pb.power,
     });
-    const { fallMoves, dropEvents } = resolveGravity(state);
-    if (fallMoves.length > 0) events.push({ type: 'fall', moves: fallMoves });
-    events.push(...dropEvents);
-    settleCascades(state, [], 1, events);
-  } else {
-    ca.piece = pb;
-    cb.piece = pa;
-    settleCascades(state, [b, a], 0, events);
+    return resolveTurn(state, events, startScore, false);
   }
-
-  const shuffled = finalizeTurn(state, events, false);
-  return {
-    valid: true,
-    events,
-    scoreGained: state.score - startScore,
-    status: state.status,
-    shuffled,
-  };
+  ca.piece = pb;
+  cb.piece = pa;
+  return resolveTurn(state, events, startScore, false, [b, a], 0);
 }
 
 /** 局内工具 3：旋风重排（不耗步数） */
 export function useShuffleTool(state: BoardState): StepResult {
-  if (state.status !== 'playing') {
-    return { valid: false, events: [], scoreGained: 0, status: state.status, shuffled: false };
+  if (state.level.puzzle || state.status !== 'playing') {
+    return rejected(state);
   }
   const moves = shuffleAnimals(state);
   if (moves.length === 0) {
-    return { valid: false, events: [], scoreGained: 0, status: state.status, shuffled: false };
+    return rejected(state);
   }
   return {
     valid: true,
@@ -564,16 +437,18 @@ export function useShuffleTool(state: BoardState): StepResult {
 }
 
 /** 续命：增加 5 步继续挑战 */
-export function addExtraMoves(state: BoardState, extra = 5): void {
-  if (state.status !== 'lost') return;
+export function addExtraMoves(state: BoardState, extra = 5): boolean {
+  if (state.level.puzzle || state.status !== 'lost') return false;
+  if (!findBestHint(state) && !shuffleAnimals(state).length) return false;
   state.movesLeft += extra;
   state.status = 'playing';
+  return true;
 }
 
 /** 过关后每剩一步奖励 150 分，保留最后的棋盘。 */
 export function runBonusFinale(state: BoardState): StepResult {
   if (state.status !== 'won') {
-    return { valid: false, events: [], scoreGained: 0, status: state.status, shuffled: false };
+    return rejected(state);
   }
   const scoreGained = state.movesLeft * 150;
   state.score += scoreGained;

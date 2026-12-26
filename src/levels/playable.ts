@@ -25,14 +25,19 @@ function canWin(state: BoardState): boolean {
 }
 
 // 固定后备盘也要带上本局奖励重新验证。
-export const verifiedSeeds = [1, 1, 1, 3, 9, 2, 1, 7, 6, 4, 31, 4, 17, 4, 2, 1, 31, 33, 13, 3];
+export const verifiedSeeds = [1, 1, 1, 3, 1, 1, 2, 7, 1, 15, 5, 1, 17, 4, 1, 1, 2, 1, 1, 1];
 const laterSeeds: Record<number, number> = {
-  40: 5, 100: 5, 111: 6, 115: 5, 120: 4, 126: 4, 140: 22, 145: 1, 156: 3,
-  165: 29, 177: 7, 197: 9, 265: 22, 315: 40, 500: 1, 777: 15, 100005: 12,
+  40: 2, 100: 1, 111: 6, 115: 2, 120: 4, 126: 4, 140: 5, 145: 2, 156: 5,
+  165: 6, 177: 2, 197: 1, 265: 22, 315: 40, 500: 2, 777: 2, 100005: 12,
 };
 
 export async function prepareStage(level: LevelConfig, preBoosters: PreBoosterType[], superRainbow: boolean) {
-  const seeds = crypto.getRandomValues(new Uint32Array(24));
+  // 赠品只抽一次，换候选盘时保留同一件，不让通关筛选改变中奖概率。
+  const [draw, ...seeds] = crypto.getRandomValues(new Uint32Array(25));
+  const roll = draw / 2 ** 32;
+  const gift: PreBoosterType | null = roll < .4 ? null : roll < .65 ? 'copter'
+    : roll < .8 ? 'rocket' : roll < .92 ? 'rainbow' : 'bomb';
+  const boosters = gift ? [...preBoosters, gift] : preBoosters;
   const fallback = verifiedSeeds[level.id - 1] ?? laterSeeds[level.id];
   if (fallback) seeds[seeds.length - 1] = fallback;
   let sliceStart = performance.now();
@@ -46,7 +51,7 @@ export async function prepareStage(level: LevelConfig, preBoosters: PreBoosterTy
     for (const seed of seeds) {
       if (performance.now() >= deadline) return null;
       const board = shapeLevel(level, seed);
-      const options = { seed, preBoosters, superRainbow };
+      const options = { seed, preBoosters: boosters, superRainbow };
       if (canWin(initLevel(board, options))) return initLevel(board, options);
       if (performance.now() - sliceStart > 8) {
         await new Promise(resolve => setTimeout(resolve, 0));

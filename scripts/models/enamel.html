@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>口袋玩具铺 · 搪瓷棋子与发条图集</title>
+<style>body{background:#283a5e}a{color:#ffce75}canvas{display:block;width:min(100%,1280px)}</style>
+<a download="enamel.webp">下载 enamel.webp</a>
+<script type="module">
+  import { bakeEnamel } from './enamel.mjs';
+  const atlas = bakeEnamel();
+  document.body.append(atlas);
+  document.querySelector('a').href = atlas.toDataURL('image/webp', .96);
+</script>
+</html>

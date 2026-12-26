@@ -22,7 +22,7 @@ describe('对局断点', () => {
     const restored = loadProfile().run!;
     expect(restored).toEqual(state);
     expect(collectMoveGift(restored)).toBe(false);
-    const [a, b] = LEVELS[0].tutorial!.arrow!;
+    const [a, b] = state.level.tutorial!.arrow!;
     const step = performSwap(state, a, b);
     expect(step.valid).toBe(true);
     expect(performSwap(restored, a, b)).toEqual(step);

@@ -9,7 +9,8 @@ import {
   useHammerTool,
   useShuffleTool,
 } from '../src/core/engine';
-import { findMatches } from '../src/core/matcher';
+import { findBestHint, findMatches } from '../src/core/matcher';
+import { createBoardState } from '../src/core/board';
 import { resolveGravity } from '../src/core/gravity';
 import { LevelConfig, PowerType } from '../src/core/types';
 
@@ -53,71 +54,84 @@ function cleanGrid(
 }
 
 describe('梦想城镇四层三消核心引擎', () => {
-  it('能正确识别 4连火箭、2×2直升机、L形炸弹、5连彩虹球', () => {
-    // 1. 2×2 田字格 → 小直升机 (copter)
-    const sqState = initLevel(
-      baseLevel({
-        presetPieces: [
-          ...cleanGrid(),
-          { r: 2, c: 2, kind: 'animal', color: 0 },
-          { r: 2, c: 3, kind: 'animal', color: 0 },
-          { r: 3, c: 2, kind: 'animal', color: 0 },
-          { r: 3, c: 3, kind: 'animal', color: 0 },
-        ],
-      }),
-      { seed: 1 },
-    );
-    const sqMatches = findMatches(sqState);
-    expect(sqMatches.some(m => m.power === 'copter')).toBe(true);
+  function pattern(rows: string[], extra: Partial<LevelConfig> = {}, superRainbow = false) {
+    const tiles = rows.flatMap((line, r) => [...line].flatMap((ch, c) =>
+      ch === 'x' ? [{ r, c, kind: 'animal' as const, color: 0 as const }] : []));
+    return initLevel(baseLevel({ presetPieces: [...cleanGrid(), ...tiles], ...extra }), { seed: 1, superRainbow });
+  }
 
-    // 2. 直线 4 连 → 火箭
-    const line4State = initLevel(
-      baseLevel({
-        presetPieces: [
-          ...cleanGrid(7, 7, 1),
-          { r: 3, c: 1, kind: 'animal', color: 1 },
-          { r: 3, c: 2, kind: 'animal', color: 1 },
-          { r: 3, c: 3, kind: 'animal', color: 1 },
-          { r: 3, c: 4, kind: 'animal', color: 1 },
-        ],
-      }),
-      { seed: 2 },
-    );
-    expect(findMatches(line4State).some(m => m.power === 'rocket_h')).toBe(true);
+  it.each([
+    ['三连', ['xxx'], [null]],
+    ['方形', ['xx', 'xx'], ['copter', 'rocket_h', 'rocket_v']],
+    ['四连', ['xxxx'], ['copter', 'rocket_h']],
+    ['竖四连', ['x', 'x', 'x', 'x'], ['copter', 'rocket_v']],
+    ['三连带一格', ['xxx', '.x.'], ['copter', 'rocket_h']],
+    ['横五连', ['xxxxx'], ['bomb', 'rainbow']],
+    ['竖五连', ['x', 'x', 'x', 'x', 'x'], ['bomb', 'rainbow']],
+    ['T 形五消', ['xxx', '.x.', '.x.'], ['bomb', 'rainbow']],
+    ['交叠的两个方形', ['xxx', 'xxx'], ['rainbow']],
+    ['六连', ['xxxxxx'], ['rainbow']],
+    ['六格阶梯', ['xx', '.xx', '..xx'], ['rainbow']],
+    ['缺角七格环', ['.xx', 'x.x', 'xxx'], ['rainbow']],
+    ['七格阶梯', ['xx', '.xx', '..xx', '...x'], ['rainbow']],
+    ['八格环', ['xxx', 'x.x', 'xxx'], ['rainbow']],
+  ] as const)('%s 按整组同色格数合成一次', (_, rows, powers) => {
+    const groups = findMatches(pattern([...rows]));
+    expect(groups).toHaveLength(1);
+    expect(groups[0].cells).toHaveLength(rows.join('').replaceAll('.', '').length);
+    expect(powers).toContain(groups[0].power);
+  });
 
-    // 3. T 形 5 连 → TNT 炸弹
-    const tState = initLevel(
-      baseLevel({
-        presetPieces: [
-          ...cleanGrid(7, 7, 2),
-          { r: 2, c: 2, kind: 'animal', color: 2 },
-          { r: 2, c: 3, kind: 'animal', color: 2 },
-          { r: 2, c: 4, kind: 'animal', color: 2 },
-          { r: 3, c: 3, kind: 'animal', color: 2 },
-          { r: 4, c: 3, kind: 'animal', color: 2 },
-        ],
-      }),
-      { seed: 3 },
-    );
-    expect(findMatches(tState).some(m => m.power === 'bomb')).toBe(true);
+  it('五格阶梯不消除，斜角和隔墙外的木片不计入六消', () => {
+    expect(findMatches(pattern(['xx', '.xx', '..x', '...x']))).toEqual([]);
+    const split = pattern(['xx', '.xx', '..xx'], { walls: [{ r: 2, c: 2, side: 'right' }] });
+    expect(findMatches(split)).toEqual([]);
+    const separate = findMatches(pattern(['xxxx', '....xxx']));
+    expect(separate.map(g => g.cells.length)).toEqual([4, 3]);
+    expect(separate[1].power).toBeNull();
+  });
 
-    // 4. 直线 5 连 → 彩虹球 & 连胜超级彩虹球
-    const line5Cfg = baseLevel({
-      presetPieces: [
-        ...cleanGrid(7, 7, 3),
-        { r: 4, c: 1, kind: 'animal', color: 3 },
-        { r: 4, c: 2, kind: 'animal', color: 3 },
-        { r: 4, c: 3, kind: 'animal', color: 3 },
-        { r: 4, c: 4, kind: 'animal', color: 3 },
-        { r: 4, c: 5, kind: 'animal', color: 3 },
-      ],
-    });
-    expect(findMatches(initLevel(line5Cfg, { seed: 4 })).some(m => m.power === 'rainbow')).toBe(true);
-    expect(
-      findMatches(initLevel(line5Cfg, { seed: 4, superRainbow: true })).some(
-        m => m.power === 'super_rainbow',
-      ),
-    ).toBe(true);
+  it('并排两组独立抽取，四消各半，五消约两成彩球，预览不改变随机状态', () => {
+    const state = pattern(['xxxx', '....', 'xxxxx']);
+    let rockets = 0, rainbows = 0, both = 0;
+    for (let seed = 1; seed <= 4000; seed++) {
+      state.rngState = seed;
+      const [four, five] = findMatches(state);
+      if (four.power === 'rocket_h') rockets++;
+      if (five.power === 'rainbow') rainbows++;
+      if (four.power === 'rocket_h' && five.power === 'rainbow') both++;
+      if (state.rngState !== seed) throw Error('预览改变了随机状态');
+    }
+    expect(rockets / 4000).toBeCloseTo(.5, 1);
+    expect(rainbows / 4000).toBeCloseTo(.2, 1);
+    expect(both / 4000).toBeCloseTo(.1, 1);
+  });
+
+  it('六格阶梯直接起消，提示与读档不改变合成结果', () => {
+    for (const superRainbow of [false, true]) {
+      const state = pattern(['xx', '.xx', '..x.x'], {}, superRainbow);
+      const before = structuredClone(state);
+      for (let i = 0; i < 4; i++) findBestHint(state);
+      expect(state).toEqual(before);
+      const source = { r: 2, c: 4 }, target = { r: 2, c: 3 };
+      const move = performSwap(state, source, target);
+      expect(move.events.find(e => e.type === 'match_merge')).toMatchObject({
+        target, created: { power: superRainbow ? 'super_rainbow' : 'rainbow' },
+      });
+      expect(move).toEqual(performSwap(before, source, target));
+    }
+  });
+
+  it('一步接通七格阶梯，普通球和超级球都在交换落点合成', () => {
+    for (const superRainbow of [false, true]) {
+      const state = pattern(['xx', '.xx', '..x.x', '...x'], {}, superRainbow);
+      expect(findMatches(state)).toHaveLength(0);
+      const target = { r: 2, c: 3 };
+      const turn = performSwap(state, { r: 2, c: 4 }, target);
+      const merge = turn.events.find(e => e.type === 'match_merge');
+      expect(merge).toMatchObject({ target, created: { power: superRainbow ? 'super_rainbow' : 'rainbow' } });
+      expect(merge?.cells).toHaveLength(7);
+    }
   });
 
   const allTenCombos: Array<[PowerType, PowerType, string]> = [
@@ -207,9 +221,7 @@ describe('梦想城镇四层三消核心引擎', () => {
     }
   });
 
-  it.each([
-    ['rocket_h', 6], ['rocket_v', 6], ['bomb', 4], ['copter', 9],
-  ] as const)('彩虹球与 %s 组合最多转化 %i 个，超级球只多一个', (partner, limit) => {
+  it.each(['rocket_h', 'rocket_v', 'bomb', 'copter'] as const)('彩球与 %s 组合将同一种颜色全部转化，普通球和超级球数量一致', partner => {
     for (const ball of ['rainbow', 'super_rainbow'] as const) {
       const state = rainbowBoard(ball, partner);
       const before = structuredClone(state.grid);
@@ -217,7 +229,8 @@ describe('梦想城镇四层三消核心引擎', () => {
       const zaps = result.events.filter(e => e.type === 'rainbow_zap');
       expect(zaps).toHaveLength(1);
       const { targets, createdPowers, targetColor } = zaps[0];
-      expect(targets).toHaveLength(limit + Number(ball === 'super_rainbow'));
+      expect(targetColor).toBe(1);
+      expect(targets).toHaveLength(14);
       expect(new Set(targets.map(p => p.r + ',' + p.c)).size).toBe(targets.length);
       expect(createdPowers?.map(cp => cp.pos)).toEqual(targets);
       for (const p of targets) expect(before[p.r][p.c].piece).toMatchObject({ kind: 'animal', color: targetColor });
@@ -226,6 +239,55 @@ describe('梦想城镇四层三消核心引擎', () => {
       const start = result.events.indexOf(zaps[0]) + 1;
       expect(result.events.slice(start, start + targets.length).map(e => e.type)).toEqual(targets.map(() => effect));
     }
+  });
+
+  it('转化的木片只计一次收集和得分，最后一步也能靠转化过关', () => {
+    const state = rainbowBoard('rainbow', 'copter');
+    state.movesLeft = 1;
+    state.goals = [{ type: 'animal', color: 1, target: 14, current: 0, key: 'animal:1' }];
+    const { events, status } = performSwap(state, center, right);
+    const firstWave = events.slice(0, events.findIndex(e => e.type === 'fall'));
+    const damage = firstWave.find(e => e.type === 'damage')!;
+    expect(damage.hits).toHaveLength(14);
+    expect(damage.waveScore).toBe(15 * (14 + 14));
+    expect(firstWave.filter(e => e.type === 'goal_collect').map(e => e.current))
+      .toEqual(Array.from({ length: 14 }, (_, i) => i + 1));
+    expect(status).toBe('won');
+  });
+
+  it.each(['copter', 'rocket_h', 'bomb'] as const)('彩球与 %s 组合时，起点地板随转化和齐射铺开', partner => {
+    const state = rainbowBoard('rainbow', partner);
+    state.grid[center.r][center.c].underlay = { type: 'carpet' };
+    state.goals = [{ type: 'carpet', target: 49, current: 1, key: 'carpet' }];
+    const { events } = performSwap(state, center, right);
+    const cast = events.find(e => e.type === 'rainbow_zap')!;
+    const batch = events.slice(events.indexOf(cast) + 1, events.indexOf(cast) + 1 + cast.targets.length);
+    expect(batch.every(e => ['copter_launch', 'rocket_fire', 'bomb_explode'].includes(e.type))).toBe(true);
+    for (const pos of [right, ...cast.targets, ...batch.flatMap(e => e.type === 'copter_launch' ? e.flights.map(f => f.to) : [])]) {
+      expect(state.grid[pos.r][pos.c].underlay?.type).toBe('carpet');
+    }
+    const spread = events.flatMap(e => e.type === 'carpet_spread' ? e.cells : []);
+    expect(new Set(spread.map(p => p.r * 7 + p.c)).size).toBe(spread.length);
+    expect(state.goals[0].current).toBe(1 + spread.length);
+  });
+
+  it('全部木片转成回旋镖后没有落点，仍结算转化分数', () => {
+    const state = rainbowBoard('rainbow', 'copter');
+    for (const cell of state.grid.flat()) {
+      if (cell.piece?.kind === 'animal') cell.piece.color = 1;
+    }
+    const { events } = performSwap(state, center, right);
+    expect(events.find(e => e.type === 'rainbow_zap')?.createdPowers).toHaveLength(47);
+    expect(events.find(e => e.type === 'damage')).toMatchObject({ hits: [], waveScore: 47 * 15 });
+  });
+
+  it('同色数量相同优先未完成目标，冰封木片不参与转化', () => {
+    const state = rainbowBoard('rainbow', 'rocket_h');
+    state.grid[0][0].overlay = { type: 'ice', hp: 2, maxHp: 2 };
+    state.goals = [{ type: 'animal', color: 3, target: 20, current: 0, key: 'animal:3' }];
+    const zap = performSwap(state, center, right).events.find(e => e.type === 'rainbow_zap')!;
+    expect(zap.targetColor).toBe(3);
+    expect(zap.targets).toHaveLength(13);
   });
 
   it.each([
@@ -480,5 +542,66 @@ describe('回合结束时的棋盘状态', () => {
       expect(pieces()).toEqual(original);
       expect(findMatches(state)).toHaveLength(0);
     }
+  });
+});
+
+describe('小棋盘与死局', () => {
+  function small(rows: string[]) {
+    return createBoardState(baseLevel({
+      rows: rows.length, cols: rows[0].length, layout: rows.map(s => '.'.repeat(s.length)),
+      presetPieces: rows.flatMap((s, r) => [...s].map((ch, c) => ch === 'B'
+        ? { r, c, kind: 'power' as const, power: 'bomb' as const }
+        : { r, c, kind: 'animal' as const, color: Number(ch) as 0 | 1 | 2 | 3 | 4 })),
+    }), { seed: 1 });
+  }
+
+  it('已有的三连不能让其他两格的无效换位扣步或被提示', () => {
+    const state = small(['000', '123', '231']);
+    const before = structuredClone(state);
+    expect(findBestHint(state)).toBeNull();
+    expect(performSwap(state, { r: 2, c: 0 }, { r: 2, c: 1 }).valid).toBe(false);
+    expect(performSwap(state, { r: 0, c: 0 }, { r: 0, c: 1 }).valid).toBe(false);
+    expect(state).toEqual(before);
+  });
+
+  it('免费换位同样不能穿过栅栏', () => {
+    const state = small(['01B']);
+    state.grid[0][0].walls.right = true;
+    expect(useGloveTool(state, { r: 0, c: 0 }, { r: 0, c: 1 }).valid).toBe(false);
+  });
+
+  it.each(['00B', '012'])('棋盘 %s 重排结果没有可见变化时不消耗工具或随机数', row => {
+    const state = small([row]);
+    const before = structuredClone(state);
+    expect(useShuffleTool(state).valid).toBe(false);
+    expect(state).toEqual(before);
+  });
+
+  it('续步前先解开原色不足三枚的死局，不能立即天降消除', () => {
+    const state = small(['012', '340']);
+    expect(findBestHint(state)).toBeNull();
+    state.movesLeft = 0;
+    state.status = 'lost';
+    addExtraMoves(state);
+    expect(state.movesLeft).toBe(5);
+    expect(findMatches(state)).toEqual([]);
+    expect(findBestHint(state)).not.toBeNull();
+  });
+
+  it('无解的小棋盘不能购买空转的五步', () => {
+    const state = small(['012']);
+    state.movesLeft = 0;
+    state.status = 'lost';
+    const before = structuredClone(state);
+    addExtraMoves(state);
+    expect(state).toEqual(before);
+  });
+
+  it('只剩一行四格仍能重配出一次可行交换', () => {
+    const state = small(['0123']);
+    state.rngState = 23;
+    expect(useShuffleTool(state).valid).toBe(true);
+    expect(findMatches(state)).toEqual([]);
+    expect(findBestHint(state)).not.toBeNull();
   });
 });

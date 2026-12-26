@@ -1,4 +1,8 @@
 import './styles/main.css';
+import './styles/theatre.css';
+import { puzzleHint, startPuzzle } from './levels/clockwork';
+import { CHAPTERS, celebrate, stageMap } from './ui/stageMap';
+import { markPuzzle, nextUnsolved, puzzleMenu, puzzleProgress, puzzleResult, showRecap, type PuzzleMove } from './ui/puzzles';
 import { prepareStage, stageHint } from './levels/playable';
 
 import {
@@ -7,17 +11,18 @@ import {
   GoalState,
   LevelConfig,
   Pos,
+  PowerType,
   PreBoosterType,
   TargetTool,
   ToolType,
 } from './core/types';
 import { hasWallBetween, isPower } from './core/board';
-import { RAINBOW_COMBO_LIMITS } from './core/combos';
 import {
   addExtraMoves,
   initLevel,
   performSwap,
   performTapPower,
+  performTurn,
   runBonusFinale,
   useLineTool,
   collectMoveGift,
@@ -40,6 +45,7 @@ import {
   saveProfile,
 } from './meta/store';
 import { LevelEditorModal } from './editor/editor';
+import { openPowerLab } from './editor/powerLab';
 
 function goalSpriteKey(g: GoalState | { type: string; color?: number; dropType?: string }): SpriteKey {
   if (g.type === 'animal') return `animal:${(g.color ?? 0) as 0 | 1 | 2 | 3 | 4}`;
@@ -61,7 +67,6 @@ function goalLabel(g: { type: string; color?: number; dropType?: string }): stri
   return '木地板';
 }
 
-const CHAPTERS = ['晴光庭院', '运河小镇', '秋日公园', '冬夜街景'];
 const LEVELS_PER_PAGE = 20;
 
 class CloudPopApp {
@@ -76,6 +81,8 @@ class CloudPopApp {
   private activeTool: TargetTool | null = null;
   private busy = false;
   private custom = false;
+  private unlocked = false;
+  private puzzleMoves: PuzzleMove[] = [];
   private statusTip = '';
   private selectedPreBoosters = new Set<PreBoosterType>();
   private modalEl!: HTMLElement;
@@ -99,6 +106,7 @@ class CloudPopApp {
     if (this.state?.status === 'won') this.finishWin(this.state);
     if (this.state?.status === 'lost') this.openOutOfMovesModal();
     if (!this.state && new URLSearchParams(location.search).get('editor') === '1') {
+      this.setSceneInert(true);
       this.editor.open();
     }
   }
@@ -112,6 +120,9 @@ class CloudPopApp {
   private mountBase(): void {
     this.root.innerHTML = `
       <div class="shell" id="shell">
+        <div class="scenery" aria-hidden="true"></div>
+        <div class="dust" aria-hidden="true">${Array.from({ length: 20 }, (_, i) => `<i style="--i:${i}"></i>`).join('')}</div>
+        <div class="wings" aria-hidden="true"><i></i><i></i></div>
         <header class="topbar" id="topbar"></header>
         <div id="scene-host" style="width:100%;height:100%;"></div>
         <div class="modal-backdrop" id="modal"></div>
@@ -125,7 +136,7 @@ class CloudPopApp {
       onPlayCustom: level => {
         this.startStage(initLevel(level), true);
       },
-      onClose: () => {},
+      onClose: () => this.setSceneInert(false),
     });
   }
 
@@ -182,6 +193,7 @@ class CloudPopApp {
   private render(): void {
     const shell = this.root.querySelector('#shell') as HTMLElement;
     shell.classList.toggle('in-stage', this.view === 'stage');
+    shell.classList.toggle('in-puzzle', this.view === 'stage' && !!this.state?.level.puzzle);
     shell.dataset.scene = String(Math.floor((this.currentLevel.id - 1) / 5) % 4);
     this.renderTopbar();
 
@@ -205,58 +217,88 @@ class CloudPopApp {
     const scene = chapter % CHAPTERS.length;
     this.root.querySelector<HTMLElement>('#shell')!.dataset.scene = String(scene);
     const next = getLevelById(this.profile.unlockedLevel);
-    const levels = Array.from({ length: 5 }, (_, i) => getLevelById(chapter * 5 + i + 1));
-    const onCurrentChapter = levels.some(level => level.id === next.id);
-    const stars = levels.reduce((sum, level) => sum + (this.profile.levelStars[level.id] ?? 0), 0);
+    const { seen, solved } = puzzleProgress();
+    host.innerHTML = stageMap(this.profile, chapter, solved, seen);
+    if (this.unlocked) {
+      host.querySelector('.stations')!.classList.add('unlocked');
+      this.unlocked = false;
+    }
     const start = (level: LevelConfig) => {
       sfx.select();
       this.openPreLevelModal(level);
     };
-
-    host.innerHTML = `
-      <main class="isles-view">
-        <div class="isles-heading">
-          <h1>口袋玩具铺</h1>
-          <div class="logotype">POCKET TOYSHOP</div>
-        </div>
-        <div class="chapter">
-          <button aria-label="上一章" id="chapter-prev" ${chapter === 0 ? 'disabled' : ''}>‹</button>
-          <div><span>第 ${chapter + 1} 章</span> ${CHAPTERS[scene]} <small>★ ${stars}/15</small></div>
-          <button aria-label="下一章" id="chapter-next">›</button>
-        </div>
-        <div class="islands">
-          <svg class="route wide" preserveAspectRatio="none" viewBox="0 0 1000 350" aria-hidden="true">
-            <path d="M100 205 C200 197 198 90 300 90 S400 216 500 216 S600 84 700 84 S800 205 900 205"/>
-          </svg>
-          <svg class="route tall" preserveAspectRatio="none" viewBox="0 0 400 500" aria-hidden="true">
-            <path d="M98 96 Q180 145 285 68 Q341 177 200 237 Q62 242 92 373 Q201 461 308 369"/>
-          </svg>
-          ${levels.map(l => {
-            const locked = l.id > next.id;
-            const current = l.id === next.id;
-            const rating = this.profile.levelStars[l.id] ?? 0;
-            return `<button class="isle ${current ? 'here' : ''}" data-id="${l.id}" ${locked ? 'disabled' : ''}
-              aria-label="第 ${l.id} 关 ${l.name} ${locked ? '未解锁' : '已获得' + rating + '星'}">
-              ${current ? `<img class="mascot" src="${getSpriteDataUrl('power:copter')}" alt=""/>` : ''}
-              <strong>${l.id}${locked ? '<i class="lock"></i>' : ''}</strong>
-              <span class="isle-name">${l.name}${rating ? `<em>${'★'.repeat(rating)}</em>` : ''}</span>
-            </button>`;
-          }).join('')}
-        </div>
-        <div class="depart">
-          <button class="ts-btn green lg" id="btn-play-next"><span>▶</span> ${!onCurrentChapter ? '回到进度' : this.profile.levelStars[next.id] ? '再玩一次' : '开始挑战'} · 第 ${next.id} 关</button>
-        </div>
-      </main>`;
+    host.querySelector('#btn-lab')!.addEventListener('click', () => this.openLab('rainbow'));
+    host.querySelector('#btn-puzzles')!.addEventListener('click', () => this.openPuzzles());
     host.querySelector('#btn-play-next')!.addEventListener('click', () => start(next));
     host.querySelectorAll<HTMLButtonElement>('[data-id]').forEach(btn => {
       btn.onclick = () => start(getLevelById(Number(btn.dataset.id)));
     });
-    host.querySelector('#chapter-prev')!.addEventListener('click', () => this.renderIsles(chapter - 1));
-    host.querySelector('#chapter-next')!.addEventListener('click', () => this.renderIsles(chapter + 1));
+    const flip = (dir: number) => {
+      sfx.windup();
+      this.renderIsles(chapter + dir);
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      for (const el of this.root.querySelectorAll('.scenery, .stations')) {
+        el.animate([{ transform: `perspective(800px) rotateY(${dir * 22}deg) translateX(${dir * 13}%)`, opacity: .3 },
+          { transform: 'none', opacity: 1 }], { duration: 490, easing: 'cubic-bezier(.2,.72,.2,1)' });
+      }
+    };
+    host.querySelector('#chapter-prev')!.addEventListener('click', () => flip(-1));
+    host.querySelector('#chapter-next')!.addEventListener('click', () => flip(1));
+  }
+
+  private openPuzzles(): void {
+    markPuzzle();
+    this.showModal(puzzleMenu(), true);
+    this.modalEl.querySelector('#m-close')!.addEventListener('click', () => this.closeModal());
+    for (const entry of this.modalEl.querySelectorAll<HTMLButtonElement>('[data-puzzle]')) {
+      entry.onclick = () => {
+        sfx.windup();
+        this.startStage(startPuzzle(Number(entry.dataset.puzzle)), true);
+      };
+    }
+  }
+
+  private hintPuzzle(): void {
+    if (!this.state || !this.boardCanvas) return;
+    const hint = puzzleHint(this.state);
+    if (!hint) this.statusTip = '剩余步数不够，点回转箭头重新摆盘。';
+    else if (hint.b) {
+      this.boardCanvas.setHint([hint.a, hint.b]);
+      this.statusTip = '沿箭头交换两个道具。';
+    } else {
+      this.boardCanvas.setDialHint(hint.a);
+      this.statusTip = '点亮起的钥匙转一次。';
+    }
+    this.updateStageHud();
+  }
+
+  private finishPuzzle(number: number, won: boolean): void {
+    if (won) {
+      markPuzzle(number);
+      sfx.win();
+    } else sfx.fail();
+    this.showModal(puzzleResult(number, won));
+    if (won) showRecap(this.modalEl, number, this.puzzleMoves);
+    this.modalEl.querySelector('#p-back')!.addEventListener('click', () => {
+      this.closeModal();
+      this.view = 'isles';
+      this.render();
+      this.openPuzzles();
+    });
+    this.modalEl.querySelector('#p-next')!.addEventListener('click', () => {
+      const next = won ? nextUnsolved(number) : number;
+      if (next) this.startStage(startPuzzle(next), true);
+      else {
+        this.closeModal();
+        this.view = 'isles';
+        this.render();
+      }
+    });
   }
 
   private startStage(state: BoardState, custom = false): void {
     this.custom = custom;
+    this.puzzleMoves = [];
     const level = state.level;
     this.currentLevel = custom ? level : getLevelById(level.id);
     this.state = state;
@@ -264,6 +306,8 @@ class CloudPopApp {
     this.selectedCell = null;
     this.busy = false;
     this.statusTip = level.tutorial?.text ?? '';
+    if (level.puzzle) this.statusTip = level.subtitle ?? '';
+    else if (level.dials?.length && !this.statusTip) this.statusTip = '点金钥匙花一步转动四格，按住可预览。';
 
     this.saveRun();
     this.closeModal();
@@ -281,7 +325,7 @@ class CloudPopApp {
       <div class="stage-view">
         <aside class="hud-sidebar">
           <section class="level-panel">
-            <div class="level-ribbon ${ribCls}">${this.custom ? '工坊试玩' : `第 ${lvl.id} 关`}</div>
+            <div class="level-ribbon ${ribCls}">${lvl.puzzle ? `谜局第 ${lvl.puzzle} 关` : this.custom ? '工坊试玩' : `第 ${lvl.id} 关`}</div>
             <div class="moves-box ${this.state.movesLeft <= 5 ? 'low' : ''}" id="moves-box">
               <div>
                 <div class="moves-label"><span>剩余</span>步数</div>
@@ -322,6 +366,13 @@ class CloudPopApp {
 
     this.destroyBoard();
     this.boardCanvas = new GameBoard(host.querySelector<HTMLElement>('.canvas-frame')!, {
+      onTurn: pos => {
+        if (!this.state || this.activeTool) return;
+        const step = performTurn(this.state, pos);
+        if (!step.valid) return;
+        this.selectedCell = null;
+        void this.playAndFinalize(step);
+      },
       onSwapAttempt: (a, b) => this.handleSwap(a, b),
       onTapCell: pos => this.handleTap(pos),
       onGoalVisualProgress: (goalKey, amount, clientX, clientY) => {
@@ -333,6 +384,7 @@ class CloudPopApp {
       },
     });
     this.boardCanvas.syncFromState(this.state);
+    if (lvl.puzzle === 1 && lvl.dials) this.boardCanvas.setDialHint(lvl.dials[0]);
 
     // 若关卡有教学指引箭头，自动高亮提示第一步
     if (lvl.tutorial?.arrow && !this.state.movesUsed && !this.state.score) {
@@ -376,6 +428,10 @@ class CloudPopApp {
       this.activeTool = null;
       this.selectedCell = null;
       this.boardCanvas.setToolMode(null);
+      if (this.state.level.puzzle) {
+        this.hintPuzzle();
+        return;
+      }
       const hint = stageHint(this.state);
       if (hint) {
         sfx.select();
@@ -394,7 +450,8 @@ class CloudPopApp {
 
     host.querySelector('#btn-retry')?.addEventListener('click', () => {
       if (this.busy) return;
-      if (this.custom) this.startStage(initLevel(this.currentLevel), true);
+      if (lvl.puzzle) this.startStage(startPuzzle(lvl.puzzle), true);
+      else if (this.custom) this.startStage(initLevel(this.currentLevel), true);
       else this.openPreLevelModal(this.currentLevel);
     });
   }
@@ -436,11 +493,23 @@ class CloudPopApp {
             ? `点选一格清除整${this.activeTool === 'row' ? '行' : '列'}，不消耗步数。`
             : this.statusTip;
       banner.classList.toggle('idle', !tip);
-      banner.textContent = tip || this.currentLevel.subtitle || '四连可合成火箭，五连可合成迪斯科球。';
+      banner.textContent = tip || this.currentLevel.subtitle || '同色木片连满六格，就能合成迪斯科球。';
     }
 
     // 渲染底部局内工具栏
     const dock = this.root.querySelector('#tools-dock');
+    if (dock && this.state.level.puzzle) {
+      const number = this.state.level.puzzle;
+      dock.innerHTML = `<div class="puzzle-note">
+        <img src="${getSpriteDataUrl('icon:key')}" alt="">
+        <b>${this.state.level.name}</b>
+        <small>${number <= 3 ? '只转钥匙' : '转动 · 组合'}</small>
+      </div><button class="ts-btn" id="choose-puzzle">选谜局</button>`;
+      dock.querySelector<HTMLButtonElement>('#choose-puzzle')!.onclick = () => {
+        if (!this.busy) this.openPuzzles();
+      };
+      return;
+    }
     if (dock) {
       const tools: Array<{ id: ToolType; name: string; sprite: SpriteKey; desc: string }> = [
         { id: 'hammer', name: '单格', sprite: 'tool:hammer', desc: '木槌 · 单格（不耗步）' },
@@ -632,7 +701,7 @@ class CloudPopApp {
       }
       // 连点不能交换的相邻木片时，直接改选第二块，不播放回弹。
     }
-    if (isPower(this.state.grid[pos.r][pos.c].piece)) {
+    if (!this.state.level.puzzle && isPower(this.state.grid[pos.r][pos.c].piece)) {
       const res = performTapPower(this.state, pos);
       if (res.valid) await this.playAndFinalize(res);
       return;
@@ -649,6 +718,7 @@ class CloudPopApp {
     this.boardCanvas.setSelected(null);
 
     const res = performSwap(this.state, a, b);
+    if (this.state.level.puzzle && !res.valid) return;
     await this.playAndFinalize(res);
   }
 
@@ -660,15 +730,26 @@ class CloudPopApp {
     if (gift) gift.disabled = true;
 
     if (res.valid) {
+      if (this.state.level.puzzle) {
+        const first = res.events[0];
+        if (first.type === 'turn') this.puzzleMoves.push({ a: first.cells[0] });
+        else if (first.type === 'swap') this.puzzleMoves.push({ a: first.a, b: first.b });
+      }
       this.saveRun();
       // 步数先刷新，得分与目标跟随动画逐波递增。
       const movesEl = this.root.querySelector('#hud-moves');
       const movesBox = this.root.querySelector('#moves-box');
-      if (movesEl) movesEl.textContent = String(this.state.movesLeft);
+      if (movesEl && movesEl.textContent !== String(this.state.movesLeft)) {
+        movesEl.textContent = String(this.state.movesLeft);
+        movesEl.animate([{ transform: 'perspective(100px) rotateX(-80deg)' }, { transform: 'rotateX(0)' }],
+          { duration: 220, easing: 'ease-out' });
+      }
       if (movesBox) movesBox.classList.toggle('low', this.state.movesLeft <= 5);
     }
 
-    if (!res.valid) {
+    if (this.state.level.puzzle) {
+      this.statusTip = this.state.level.subtitle ?? '';
+    } else if (!res.valid) {
       this.statusTip = '这一步没有连成三消哦，换一对试试吧！';
     } else if (res.shuffled) {
       this.statusTip = '没有可消除的组合，已自动重排。';
@@ -688,7 +769,8 @@ class CloudPopApp {
       this.busy = false;
       this.boardCanvas.setBusy(false);
       this.updateStageHud();
-      this.openPracticeResult(this.state.status === 'won');
+      if (this.state.level.puzzle) this.finishPuzzle(this.state.level.puzzle, this.state.status === 'won');
+      else this.openPracticeResult(this.state.status === 'won');
       return;
     }
 
@@ -716,12 +798,21 @@ class CloudPopApp {
   /* ===========================================================
    * 全套弹窗：备战、过关、续命、关卡地图、组合图鉴
    * =========================================================== */
+  private setSceneInert(blocked: boolean): void {
+    if (blocked) this.boardCanvas?.cancelDrag();
+    this.root.querySelector<HTMLElement>('#scene-host')!.inert = blocked;
+    this.root.querySelector<HTMLElement>('#topbar')!.inert = blocked;
+  }
+
   private showModal(html: string, wide = false): void {
+    this.setSceneInert(true);
     this.modalEl.innerHTML = `<div class="modal-card ${wide ? 'wide' : ''}">${html}</div>`;
     this.modalEl.classList.add('open');
+    if (this.modalEl.querySelector('.win')) celebrate(this.modalEl, this.state?.score ?? 0);
   }
 
   private closeModal(): void {
+    this.setSceneInert(false);
     this.modalEl.classList.remove('open');
     this.modalEl.innerHTML = '';
   }
@@ -766,9 +857,8 @@ class CloudPopApp {
           </div>
 
           <div class="streak-box">
-            ${streakCount ? `<strong>${streakCount} 连胜</strong> · ` : ''}
             ${restarting && this.profile.winStreak ? `重开将结束 ${this.profile.winStreak} 连胜` : streak.label}
-            <div class="streak-steps" aria-label="当前 ${streakCount} 连胜">
+            <div class="streak-steps"><strong>${streakCount >= 5 ? `连胜 ${streakCount} · 已满级` : `连胜 ${streakCount} / 5`}</strong>
               ${[1, 2, 3, 4, 5].map(n =>
                 `<div class="streak-node ${streakCount >= n ? 'lit' : ''}"></div>`,
               ).join('')}
@@ -777,7 +867,8 @@ class CloudPopApp {
         </div>
 
         <div class="loadout">
-          <b>${streakCount ? '额外道具' : '开局道具'} <small>可选</small></b>
+          <b>${streakCount ? '额外道具' : '开局道具'}  · 可选</b>
+          <small>每局有 60% 概率免费送 1 件道具</small>
           <div class="pre-boosters-row">
             ${preOpts
               .map(o => {
@@ -857,6 +948,7 @@ class CloudPopApp {
   private finishWin(state: BoardState): void {
     const remaining = state.movesLeft;
     const bonus = runBonusFinale(state);
+    this.unlocked = state.level.id === this.profile.unlockedLevel;
     const rewards = recordLevelWin(this.profile, state.level, state.score, remaining);
     this.statusTip = '目标已完成';
     sfx.win();
@@ -885,7 +977,7 @@ class CloudPopApp {
         <div class="result-body">
           <div class="result-level">第 ${levelId} 关 · ${this.currentLevel.name}</div>
           <h2 id="result-title">${title}</h2>
-          <div class="result-score">${(this.state?.score ?? 0).toLocaleString('zh-CN')} <small>分</small></div>
+          <div class="result-score"><span>${(this.state?.score ?? 0).toLocaleString('zh-CN')}</span> <small>分</small></div>
           <p>${moves ? `剩余 ${moves} 步 · 已加 ${bonusScore.toLocaleString('zh-CN')} 分` : '最后一步，刚好完成！'}</p>
           <div class="result-rewards">
             <span><img src="${getSpriteDataUrl('icon:coin')}" alt="金币" />+${rewards.coinsEarned}</span>
@@ -949,10 +1041,16 @@ class CloudPopApp {
       </section>
     `);
 
-    this.modalEl.querySelector('#m-buy-5')?.addEventListener('click', () => {
+    this.modalEl.querySelector<HTMLButtonElement>('#m-buy-5')?.addEventListener('click', e => {
       if (!this.state || this.profile.coins < EXTRA_MOVES_PRICE) return;
+      if (!addExtraMoves(this.state, 5)) {
+        const button = e.currentTarget as HTMLButtonElement;
+        button.textContent = '暂时无可行走法，未扣金币';
+        button.disabled = true;
+        return;
+      }
       this.profile.coins -= EXTRA_MOVES_PRICE;
-      addExtraMoves(this.state, 5);
+      this.boardCanvas?.syncFromState(this.state);
       this.saveRun();
       sfx.coin();
       this.closeModal();
@@ -988,6 +1086,7 @@ class CloudPopApp {
       this.closeModal();
       this.view = 'isles';
       this.render();
+      this.setSceneInert(true);
       this.editor.open();
     });
   }
@@ -1071,36 +1170,65 @@ class CloudPopApp {
     });
   }
 
+  private openLab(power: PowerType): void {
+    const shell = this.root.querySelector<HTMLElement>('#shell')!;
+    // 试验场借用同一块 Phaser 画布，正式棋盘、图鉴和地图均保留。
+    this.destroyBoard();
+    this.setSceneInert(true);
+    this.modalEl.inert = true;
+    openPowerLab(shell, power, () => {
+      this.modalEl.inert = false;
+      this.setSceneInert(this.modalEl.classList.contains('open'));
+      if (this.view !== 'stage') return;
+      this.renderStageScene();
+      if (this.activeTool) this.boardCanvas?.setToolMode(this.activeTool);
+      if (this.selectedCell) this.boardCanvas?.setSelected(this.selectedCell);
+    });
+  }
+
   private openGuideModal(): void {
+    const tryPower = (power: PowerType) => `<button data-try="${power}">去试验场试试 ›</button>`;
     this.showModal(
       `
       <button class="btn-close-sm" id="m-close" aria-label="关闭">✕</button>
       <h2 class="modal-title">道具与组合图鉴</h2>
-      <p class="modal-sub">相邻道具可以交换。每走一步有 5% 的机会出现「+2」，点击领取，每局最多三次。</p>
+      <p class="modal-sub">同色木片上下左右相连，三连或 2×2 起消，按整组计数。满六格不限形状。</p>
       <div class="guide-grid">
         <div class="guide-item">
-          <img src="${getSpriteDataUrl('power:rocket_h')}" alt="" />
-          <div><b>直线 4 连 → 双向火箭</b><br/>沿标记方向清除一行或一列，两枚交换可清除十字。</div>
+          <img src="${getSpriteDataUrl('icon:key')}" alt="" />
+          <div><b>发条转盘</b><br/>点中心钥匙，花一步让四格顺时针转 90°。道具随盘移动，转出同色组合会消除。按住预览，移开取消。</div>
         </div>
         <div class="guide-item">
           <img src="${getSpriteDataUrl('power:copter')}" alt="" />
-          <div><b>2×2 田字 → 回旋镖</b><br/>自动寻找目标，只命中落点，沿途木片不受影响。两枚交换可投出三枚。</div>
+          <div><b>4 消 · 50% 回旋镖</b><br/>自动寻找目标，只命中落点。两枚交换可投出三枚。${tryPower('copter')}</div>
+        </div>
+        <div class="guide-item">
+          <img src="${getSpriteDataUrl('power:rocket_h')}" alt="" />
+          <div><b>4 消 · 50% 双向火箭</b><br/>沿标记方向清除一行或一列，两枚交换可清除十字。${tryPower('rocket_h')}</div>
         </div>
         <div class="guide-item">
           <img src="${getSpriteDataUrl('power:bomb')}" alt="" />
-          <div><b>T / L 形 → 炸弹</b><br/>引爆后清除周围 5×5 的区域。与火箭交换可清除三行三列。</div>
+          <div><b>5 消 · 80% 炸弹</b><br/>引爆后清除周围 5×5 的区域。与火箭交换可清除三行三列。${tryPower('bomb')}</div>
         </div>
         <div class="guide-item">
           <img src="${getSpriteDataUrl('power:rainbow')}" alt="" />
-          <div><b>直线 5 连 → 迪斯科球</b><br/>旋转发射激光，只扫一种颜色。与木片交换可指定颜色，两球互换清全盘。</div>
+          <div><b>迪斯科球 · 彩球</b><br/>5 消有 20% 机会，6 消及以上必出。单点扫一种颜色，两球互换清全盘。${tryPower('rainbow')}</div>
         </div>
         <div class="guide-item">
           <img src="${getSpriteDataUrl('power:super_rainbow')}" alt="" />
-          <div><b>迪斯科球与道具组合</b><br/>最多生成 ${RAINBOW_COMBO_LIMITS.rocket} 枚火箭、${RAINBOW_COMBO_LIMITS.bomb} 枚炸弹或 ${RAINBOW_COMBO_LIMITS.copter} 枚回旋镖，同时发动。5 连胜解锁超级球，上限各加 1。</div>
+          <div><b>迪斯科球与道具组合</b><br/>选可转化木片最多的一种颜色，每块变成一枚对应道具，同时发动。冰封木片不转化。5 连胜解锁超级球。${tryPower('super_rainbow')}</div>
         </div>
         <div class="guide-item">
           <img src="${getSpriteDataUrl('carpet')}" alt="" />
           <div><b>铺满浅色木地板</b><br/>从木地板上消除，地板就会沿着这次消除的范围向外铺开。</div>
+        </div>
+        <div class="guide-item">
+          <img src="${getSpriteDataUrl('icon:streak')}" alt="" />
+          <div><b>开局随机赠品</b><br/>回旋镖 25%，火箭 15%，迪斯科球 12%，炸弹 8%。每局最多送一件，不扣库存。</div>
+        </div>
+        <div class="guide-item">
+          <img src="${getSpriteDataUrl('ticket')}" alt="" />
+          <div><b>赠步券</b><br/>正式关卡中，花一步后有 5% 的机会出现「+2」，点按领取，每局最多三次。</div>
         </div>
       </div>
       <div class="modal-actions">
@@ -1111,11 +1239,31 @@ class CloudPopApp {
     );
     this.modalEl.querySelector('#m-close')?.addEventListener('click', () => this.closeModal());
     this.modalEl.querySelector('#m-ok')?.addEventListener('click', () => this.closeModal());
+    this.modalEl.querySelectorAll<HTMLButtonElement>('[data-try]').forEach(button => {
+      button.onclick = () => this.openLab(button.dataset.try as PowerType);
+    });
   }
 }
 
 const app = document.getElementById('app')!;
-Promise.all([loadToys(), sfx.loadMusic()]).then(() => new CloudPopApp(app), () => {
+const opening = document.getElementById('opening')!;
+Promise.all([loadToys(), sfx.loadBank()]).then(() => {
+  new CloudPopApp(app);
+  if (app.querySelector('.in-stage') || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    opening.remove();
+    return;
+  }
+  const key = new Image();
+  key.src = getSpriteDataUrl('icon:key');
+  opening.append(key);
+  const dismiss = () => opening.remove();
+  opening.addEventListener('pointerdown', dismiss);
+  opening.addEventListener('animationend', e => {
+    if (e.animationName === 'rise-curtain') dismiss();
+  });
+  opening.classList.add('ready');
+}, () => {
+  opening.remove();
   app.innerHTML = '<button class="ts-btn">道具图片加载失败，点击重试</button>';
   app.querySelector('button')!.onclick = () => location.reload();
 });

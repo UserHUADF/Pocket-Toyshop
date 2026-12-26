@@ -6,7 +6,7 @@ struct CloudPopIslesApp: App {
     var body: some Scene {
         WindowGroup {
             GameView()
-                .background(Color(red: 8.0/255, green: 24.0/255, blue: 68.0/255))
+                .background(Color(red: 41.0/255, green: 27.0/255, blue: 33.0/255))
                 .ignoresSafeArea(.container, edges: .all)
                 .statusBarHidden()
         }

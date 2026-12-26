@@ -29,19 +29,19 @@ describe('收集物交换提示', () => {
     expect(performSwap(state, hint.a, hint.b).status).toBe('won');
   });
 
-  it('收集物交换能合成火箭时，优先于普通三连', () => {
+  it('收集物交换能合成五消时，优先于四消', () => {
     const state = initLevel({
-      ...level, cols: 4, layout: ['....', '....'],
+      ...level, cols: 5, layout: ['.....', '.....'],
+      drops: [{ r: 0, c: 2, dropType: 'milk' }],
       presetPieces: [
-        ...level.presetPieces!,
-        { r: 0, c: 3, kind: 'animal', color: 0 },
-        { r: 1, c: 3, kind: 'animal', color: 3 },
+        ...[0, 1, 3, 4].map(c => ({ r: 0, c, kind: 'animal' as const, color: 0 as const })),
+        ...([1, 2, 0, 3, 1] as const).map((color, c) => ({ r: 1, c, kind: 'animal' as const, color })),
       ],
     }, { seed: 12 });
     const hint = findBestHint(state)!;
-    expect(hint).toMatchObject({ a: { r: 0, c: 1 }, b: { r: 1, c: 1 }, reason: 'power_create' });
+    expect(hint).toMatchObject({ a: { r: 0, c: 2 }, b: { r: 1, c: 2 }, reason: 'power_create' });
     expect(performSwap(state, hint.a, hint.b).events).toContainEqual(expect.objectContaining({
-      type: 'match_merge', created: expect.objectContaining({ power: 'rocket_h' }),
+      type: 'match_merge', created: expect.objectContaining({ power: expect.stringMatching(/^(bomb|rainbow)$/) }),
     }));
   });
 });

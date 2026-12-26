@@ -10,18 +10,23 @@ import { shapeLevel } from '../src/levels/shape';
 import { loadProfile } from '../src/meta/store';
 
 describe('内置关卡随机轮廓', () => {
-  it('第一关控制在 41 格以内，有多种轮廓和纵向凹口', () => {
+  it('第一关横向扩展后为 42 至 51 格，有多种轮廓和纵向凹口', () => {
     const boards = Array.from({ length: 24 }, (_, seed) => shapeLevel(LEVELS[0], seed).layout);
-    expect(boards.every(layout => layout.join('').replaceAll('#', '').length <= 41)).toBe(true);
+    for (const layout of boards) {
+      const area = layout.join('').replaceAll('#', '').length;
+      expect(area).toBeGreaterThan(41);
+      expect(area).toBeLessThanOrEqual(51);
+    }
     expect(boards.some(layout => layout.some(row => /\.#+\./.test(row)))).toBe(true);
     expect(new Set(boards.map(layout => layout.join('/'))).size).toBeGreaterThanOrEqual(16);
   });
 
-  it('第 11 关右侧栅栏外只有两列，最右列不能被截成只能凑田字的两格', () => {
+  it('第 11 关右侧栅栏外有三列，最外侧木片也能参与直线匹配', () => {
     for (let seed = 0; seed < 16; seed++) {
       const level = shapeLevel(LEVELS[10], seed);
-      const outer = level.layout.slice(2, 6).map(row => row.at(-1)).join('');
-      expect(outer).not.toBe('#..#');
+      for (const row of level.layout.slice(2, 6)) {
+        if (row.at(-1) === '.') expect(row.slice(-3)).toBe('...');
+      }
     }
   });
 
@@ -40,7 +45,7 @@ describe('内置关卡随机轮廓', () => {
           }
         }
         expect(reached.size, '第 ' + level.id + ' 关').toBe(tiles.length);
-        const { r, c } = level.walls![0];
+        const { r, c } = state.level.walls![0];
         expect(hasWallBetween(state, { r, c }, { r, c: c + 1 })).toBe(true);
         expect(performSwap(state, { r, c }, { r, c: c + 1 }).valid).toBe(false);
         expect(state.movesUsed).toBe(0);
@@ -49,7 +54,7 @@ describe('内置关卡随机轮廓', () => {
   });
 
   it.each(LEVELS)('第 $id 关可复现，保留任务和教学，所有格子均有补给路径', level => {
-    const original = [...level.layout];
+    const original = structuredClone(level);
     const layouts = new Set<string>();
     for (let seed = 0; seed < 32; seed++) {
       const shaped = shapeLevel(level, seed);
@@ -57,27 +62,34 @@ describe('内置关卡随机轮廓', () => {
       if (layouts.has(key)) continue;
       layouts.add(key);
       expect(shapeLevel(level, seed)).toEqual(shaped);
-      expect(shaped).toEqual({ ...level, layout: shaped.layout });
+      expect(shaped.cols).toBe(level.cols + 2);
+      expect(shaped.rows).toBe(level.rows);
+      expect(shaped.goals).toEqual(level.goals);
+      expect(shaped.moves).toBe(level.moves);
+      expect(shaped.layout.every(row => row.length === shaped.cols)).toBe(true);
+      for (const c of [0, shaped.cols - 1]) {
+        expect(shaped.layout.filter(row => row[c] !== '#').length).toBeGreaterThanOrEqual(2);
+      }
       const state = initLevel(shaped, { seed });
       expect(findMatches(state)).toHaveLength(0);
       expect(findBestHint(state)).not.toBeNull();
 
-      for (const items of [level.crates, level.clouds, level.ice, level.honey, level.carpet,
-        level.drops, level.presetPieces, level.walls, level.tutorial?.arrow]) {
-        for (const { r, c } of items ?? []) expect(state.grid[r][c].active).toBe(true);
+      for (const key of ['crates', 'clouds', 'ice', 'honey', 'carpet', 'drops', 'presetPieces', 'walls'] as const) {
+        expect(shaped[key]).toEqual(level[key]?.map(p => ({ ...p, c: p.c + 1 })));
+        for (const { r, c } of shaped[key] ?? []) expect(state.grid[r][c].active).toBe(true);
       }
-      for (const { r, c, side } of level.walls ?? []) {
+      for (const { r, c, side } of shaped.walls ?? []) {
         if (side === 'right') expect(state.grid[r][c + 1].active).toBe(true);
       }
       for (const { c } of level.drops ?? []) {
-        expect(shaped.layout.map(row => row[c])).toEqual(original.map(row => row[c]));
+        expect(shaped.layout.map(row => row[c + 1])).toEqual(level.layout.map(row => row[c]));
       }
       if (level.drops?.length) {
         // 收集物可以被交换到边列，底部每列都应有出口。
         expect(state.grid.at(-1)!.every(cell => cell.exit)).toBe(true);
       }
       for (const cell of state.grid.flat()) {
-        const ch = original[cell.r][cell.c];
+        const ch = level.layout[cell.r][cell.c - 1];
         if (ch === 'S' || ch === 'E' || ch === '#') {
           expect(shaped.layout[cell.r][cell.c]).toBe(ch);
         }
@@ -90,15 +102,16 @@ describe('内置关卡随机轮廓', () => {
       expect(state.grid.flat().every(cell => !cell.active || cell.piece)).toBe(true);
 
       if (level.tutorial?.arrow) {
-        const turn = performSwap(initLevel(shaped, { seed }), ...level.tutorial.arrow);
+        expect(shaped.tutorial?.arrow).toEqual(level.tutorial.arrow.map(p => ({ ...p, c: p.c + 1 })));
+        const turn = performSwap(initLevel(shaped, { seed }), ...shaped.tutorial!.arrow!);
         expect(turn.valid).toBe(true);
         if (level.id === 1) {
-          expect(turn.events.find(e => e.type === 'match_merge')?.created.power).toBe('rocket_h');
+          expect(['bomb', 'rainbow']).toContain(turn.events.find(e => e.type === 'match_merge')?.created.power);
         }
       }
     }
     expect(layouts.size).toBeGreaterThanOrEqual(4);
-    expect(level.layout).toEqual(original);
+    expect(level).toEqual(original);
   });
 
   function checkStableTerrain(level: LevelConfig, seed = 37) {
@@ -123,7 +136,7 @@ describe('内置关卡随机轮廓', () => {
     checkStableTerrain(shapeLevel(LEVELS[id - 1], 37));
   });
 
-  it.each([[8, 7], [10, 29], [19, 36], [20, 41]])('第 %i 关原彩虹球通关路线在限制转化后仍能正常结算', (id, seed) => {
+  it.each([[8, 7], [10, 29], [19, 36], [20, 41]])('第 %i 关原彩虹球通关路线在同色全转化后仍能正常结算', (id, seed) => {
     checkStableTerrain(shapeLevel(LEVELS[id - 1], seed), seed);
   });
 

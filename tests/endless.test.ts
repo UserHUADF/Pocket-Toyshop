@@ -7,22 +7,32 @@ import { shapeLevel } from '../src/levels/shape';
 import { loadProfile, recordLevelWin, saveProfile } from '../src/meta/store';
 
 describe('连续关卡', () => {
-  it('同时包含方盘和横竖长盘，缩窄后保留两条独立的橡果通道', () => {
+  it('横向扩展为四种尺寸，保留两条独立的橡果通道', () => {
     const sizes = new Set<string>();
     for (let id = 21; id <= 120; id++) {
       const board = shapeLevel(getLevelById(id), id);
       sizes.add(board.rows + '×' + board.cols);
-      expect(board.layout.join('').replaceAll('#', '').length).toBeLessThanOrEqual(54);
+      expect(board.layout.join('').replaceAll('#', '').length).toBeLessThanOrEqual(64);
       if (board.drops) {
         expect(new Set(board.drops.map(p => p.c)).size).toBe(2);
         for (const { c } of board.drops) expect(board.layout.every(row => row[c] === '.')).toBe(true);
       }
     }
-    expect(sizes).toEqual(new Set(['7×7', '7×8', '8×7', '8×8']));
+    expect(sizes).toEqual(new Set(['7×9', '7×10', '8×9', '8×10']));
   });
 
-  it('前段略收紧，之后按关号生成并维持可重复的目标', () => {
-    expect([1, 2, 3].map(i => getLevelById(i).moves)).toEqual([15, 16, 15]);
+  it('前三关保留教学余量，护送关还要选色，章末挑战限步', () => {
+    expect([1, 2, 3].map(i => getLevelById(i).moves)).toEqual([11, 11, 11]);
+    for (const id of [8, 11]) {
+      expect(getLevelById(id).goals.map(g => g.type)).toEqual(['drop', 'animal']);
+    }
+    expect(getLevelById(20).moves).toBe(14);
+  });
+
+  it('后续关按关号复现目标，同主题的后期挑战增加双层障碍', () => {
+    const layers = (id: number) => getLevelById(id).crates!.filter(p => p.hp === 2).length;
+    expect(layers(121)).toBeGreaterThan(layers(21));
+    expect(getLevelById(121).moves).toBeLessThanOrEqual(getLevelById(21).moves);
     const configs = Array.from({ length: 100 }, (_, i) => getLevelById(21 + i));
     configs.forEach((cfg, idx) => {
       expect(cfg.id).toBe(idx + 21);

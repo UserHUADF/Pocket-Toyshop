@@ -4,23 +4,27 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from subprocess import run
 from urllib.parse import urlsplit
+from zipfile import ZipFile
 import errno
 
 root = Path(__file__).resolve().parent
 game = root / 'CloudPop-Isles.html'
 demo = root / 'dist' / 'toys.html'
-if not demo.is_file():
-    demo = root.parent / 'CloudPop-Concepts' / '棋盘方案' / '道具演示.html'
+web_package = root / 'downloads' / 'Pocket-Toyshop-3.1.1-Web.zip'
 pages = {'/': game, '/index.html': game, '/toys.html': demo}
 
 
 class GamePage(BaseHTTPRequestHandler):
     def do_GET(self):
         path = pages.get(urlsplit(self.path).path)
-        if not path or not path.is_file():
+        if path and path.is_file():
+            data = path.read_bytes()
+        elif path == demo and web_package.is_file():
+            with ZipFile(web_package) as package:
+                data = package.read('toys.html')
+        else:
             self.send_error(404)
             return
-        data = path.read_bytes()
         self.send_response(200)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.send_header('Content-Length', str(len(data)))

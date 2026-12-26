@@ -1,9 +1,9 @@
 import * as Phaser from 'phaser';
 import { BoardCanvas, BoardCanvasCallbacks } from './boardCanvas';
-import { flightAtlas, getSprite, SpriteKey } from './sprites';
+import { enamelAtlas, flightAtlas, getSprite, SpriteKey } from './sprites';
 import { bakeEffect, EffectKey } from './effects';
 
-type Art = SpriteKey | EffectKey | 'flight' | 'floor' | 'guides' | 'overlay';
+type Art = SpriteKey | EffectKey | 'flight' | 'enamel' | 'floor';
 
 // 每块棋盘复用同一组精灵和文字，避免在连消中反复创建对象。
 export class PlayScene extends Phaser.Scene {
@@ -12,14 +12,18 @@ export class PlayScene extends Phaser.Scene {
   private count = 0;
   private used = 0;
   private ratio = 1;
+  readonly lightCanvas = document.createElement('canvas');
 
   board: BoardCanvas | null = null;
 
   constructor() {
     super('workshop');
+    this.lightCanvas.setAttribute('aria-hidden', 'true');
+    this.lightCanvas.style.cssText = 'pointer-events:none;display:none';
   }
 
   create(): void {
+    this.textures.addSpriteSheet('enamel', enamelAtlas, { frameWidth: 160, frameHeight: 160 });
     this.textures.addSpriteSheet('flight', flightAtlas, { frameWidth: 160, frameHeight: 160 });
     this.game.canvas.dataset.engine = this.renderer.type === Phaser.WEBGL ? 'Phaser WebGL' : 'Phaser Canvas';
   }
@@ -47,8 +51,12 @@ export class PlayScene extends Phaser.Scene {
     }
     const img = this.pool[this.used] ??= this.add.image(0, 0, key);
     this.used++;
-    const name = key === 'flight' ? frame : '__BASE';
-    if (img.texture.key !== key || img.frame.name !== name) img.setTexture(key, name);
+    const name = key === 'flight' || key === 'enamel' ? frame : '__BASE';
+    // Phaser 原地修改画布纹理时帧名不变，仍须同步精灵尺寸和原点。
+    if (img.texture.key !== key || img.frame.name !== name ||
+        (key === 'floor' && (img.width !== img.frame.realWidth || img.height !== img.frame.realHeight))) {
+      img.setTexture(key, name);
+    }
     img.setVisible(true).setAlpha(alpha).setPosition(x * this.ratio, y * this.ratio)
       .setRotation(angle).setScale(width * this.ratio / img.width, height * this.ratio / img.height);
   }
@@ -65,12 +73,11 @@ export class PlayScene extends Phaser.Scene {
     label.setVisible(true).setScale(scale).setAlpha(alpha).setPosition(x * this.ratio, y * this.ratio);
   }
 
-  // 地形按屏幕分辨率缓存，提示和光效只在出现时上传。
-  paint(key: 'floor' | 'guides' | 'overlay', dirty: boolean,
-    draw: (ctx: CanvasRenderingContext2D) => void): void {
-    const scale = key === 'floor' ? this.ratio : Math.min(1.5, this.ratio);
-    const w = this.scale.width / this.ratio, h = this.scale.height / this.ratio;
-    const width = Math.round(w * scale), height = Math.round(h * scale);
+  // 只有轮廓、棋盘尺寸或像素密度变化才上传地形。
+  paintFloor(dirty: boolean, draw: (ctx: CanvasRenderingContext2D) => void): void {
+    const key = 'floor';
+    const { width, height } = this.scale;
+    const scale = this.ratio;
     let texture: Phaser.Textures.CanvasTexture;
     if (this.textures.exists(key)) {
       texture = this.textures.get(key) as Phaser.Textures.CanvasTexture;
@@ -91,7 +98,31 @@ export class PlayScene extends Phaser.Scene {
       ctx.restore();
       if (this.renderer.type === Phaser.WEBGL) texture.refresh();
     }
+    const w = width / scale, h = height / scale;
     this.sprite(key, w / 2, h / 2, w, h);
+  }
+
+  // 让浏览器合成动态矢量光效，避免在每一帧把整个 2D 画布复制回 WebGL。
+  paintLights(draw: ((ctx: CanvasRenderingContext2D) => void) | null): void {
+    const layer = this.lightCanvas;
+    if (!draw) {
+      if (layer.style.display !== 'none') layer.style.display = 'none';
+      return;
+    }
+    if (layer.style.display !== 'block') layer.style.display = 'block';
+    const scale = Math.min(this.ratio, 2);
+    const width = Math.round(this.scale.width * scale / this.ratio);
+    const height = Math.round(this.scale.height * scale / this.ratio);
+    if (layer.width !== width) layer.width = width;
+    if (layer.height !== height) layer.height = height;
+    const ctx = layer.getContext('2d')!;
+    ctx.clearRect(0, 0, width, height);
+    ctx.save();
+    ctx.scale(scale, scale);
+    const camera = this.cameras.main;
+    ctx.translate(-camera.scrollX / this.ratio, -camera.scrollY / this.ratio);
+    draw(ctx);
+    ctx.restore();
   }
 }
 
@@ -103,7 +134,7 @@ let game: Phaser.Game | undefined;
 
 export class GameBoard extends BoardCanvas {
   constructor(host: HTMLElement, callbacks: BoardCanvasCallbacks) {
-    host.replaceChildren(canvas);
+    host.replaceChildren(canvas, scene.lightCanvas);
     super(canvas, callbacks);
     scene.board = this;
     if (game) {
@@ -124,6 +155,8 @@ export class GameBoard extends BoardCanvas {
   override destroy(): void {
     scene.board = null;
     game?.loop.sleep();
+    scene.paintLights(null);
+    scene.lightCanvas.remove();
     canvas.remove();
     canvas.style.cursor = '';
     super.destroy();

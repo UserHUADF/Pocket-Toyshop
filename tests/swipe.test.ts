@@ -1,6 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { sfx } from '../src/audio/sfx';
-import { initLevel, performSwap, performTapPower } from '../src/core/engine';
+import { initLevel, performSwap, performTapPower, performTurn, useShuffleTool } from '../src/core/engine';
+import { startPuzzle } from '../src/levels/clockwork';
+import { getLevelById } from '../src/levels/levels';
+import { stageHint } from '../src/levels/playable';
+import { shapeLevel } from '../src/levels/shape';
 import { BoardCanvas } from '../src/render/boardCanvas';
 import { drawRainbow } from '../src/render/rainbowEffects';
 
@@ -25,7 +29,8 @@ function setup() {
   });
   const swap = vi.fn();
   const tap = vi.fn();
-  const view = new BoardCanvas(canvas as unknown as HTMLCanvasElement, { onSwapAttempt: swap, onTapCell: tap });
+  const turn = vi.fn();
+  const view = new BoardCanvas(canvas as unknown as HTMLCanvasElement, { onSwapAttempt: swap, onTapCell: tap, onTurn: turn });
   const state = initLevel({
     id: 1, name: '手势', rows: 6, cols: 6, moves: 10, colors: [0, 1, 2, 3, 4],
     layout: ['......', '......', '....#.', '......', '......', '......'],
@@ -46,8 +51,60 @@ function setup() {
     pointer('pointermove', r + dr, c + dc);
     pointer('pointerup', r + dr, c + dc);
   };
-  return { view, state, pointer, swipe, swap, tap };
+  return { view, state, pointer, swipe, swap, tap, turn };
 }
+
+// 另一路动画还在播放时不会全盘同步。要在最后一次同步之前检查可交互的镜像格。
+it.each([
+  [6, 1, '冰罩吸收伤害后原木片仍可见'],
+  [8, 4, '收走星光瓶的出口保留同批补入的棋子'],
+  [16, 16, '双球清盘后空放的连锁彩球不残留'],
+  [3, 3, '重排后可以立即按新位置操作'],
+] as const)('第 %i 关种子 %i，%s', async (id, seed, _reason) => {
+  const { view } = setup();
+  const state = initLevel(shapeLevel(getLevelById(id), seed), {
+    seed, preBoosters: ['rocket', 'bomb', 'rainbow', 'copter'], superRainbow: id === 16,
+  });
+  view.syncFromState(state);
+  const sync = view.syncFromState.bind(view);
+  vi.spyOn(view, 'syncFromState').mockImplementation(current => {
+    expect(view['visGrid']).toEqual(current.grid);
+    const ids = current.grid.flatMap(row => row.flatMap(cell => cell.piece ? [cell.piece.id] : []));
+    expect(new Set(view['visPieces'].keys())).toEqual(new Set(ids));
+    sync(current);
+  });
+  const { a, b } = stageHint(state)!;
+  const { valid, events } = id === 3 ? useShuffleTool(state) : performSwap(state, a, b);
+  expect(valid).toBe(true);
+  if (id === 6) {
+    const merge = events.find(e => e.type === 'match_merge')!;
+    expect(merge.cells.some(p => view['visGrid'][p.r][p.c].overlay)).toBe(true);
+  }
+  if (id === 8) expect(events.some(e => e.type === 'drop_collect')).toBe(true);
+  if (id === 16) expect(events.some(e => e.type === 'rainbow_zap' && !e.targets.length)).toBe(true);
+  const play = view.playTimeline(events, state);
+  for (let i = 0; i < 800 && view['playing'].size; i++) {
+    view['update'](.04);
+    await Promise.resolve();
+  }
+  expect(await play).toBe(true);
+});
+
+it('钥匙只响应中心点击，拖离、系统取消和工具模式均不扣步，四角仍可划动', () => {
+  const { state, pointer, swipe, swap, turn, view } = setup();
+  state.level.dials = [{ r: 3, c: 2 }];
+  swipe(3.5, 2.5, 0, 0);
+  expect(turn).toHaveBeenCalledWith({ r: 3, c: 2 });
+  swipe(3.5, 2.5, 0, .6);
+  pointer('pointerdown', 3.5, 2.5);
+  pointer('pointercancel', 3.5, 2.5);
+  pointer('pointerup', 3.5, 2.5);
+  swipe(3, 2, 0, 1);
+  expect(swap).toHaveBeenCalledWith({ r: 3, c: 2 }, { r: 3, c: 3 });
+  view.setToolMode('hammer');
+  swipe(3.5, 2.5, 0, 0);
+  expect(turn).toHaveBeenCalledTimes(1);
+});
 
 it('画布换关后不再把手势交给上一关', () => {
   const { view, swipe, tap, swap } = setup();
@@ -187,6 +244,16 @@ it.each([0, .8])('已经滑过 %s 格时，木扣声只在接近落位时响一�
   expect(sound).toHaveBeenCalledTimes(1);
 });
 
+it('工具模式没有划动换位，快速轻点偏移 7px 仍作用在起点', () => {
+  const { view, pointer, tap, swap } = setup();
+  view['cellSize'] = 46;
+  view.setToolMode('hammer');
+  pointer('pointerdown', 1, 1);
+  pointer('pointerup', 1, 1 + 7 / 46, 110);
+  expect(tap.mock.calls).toEqual([[{ r: 1, c: 1 }]]);
+  expect(swap).not.toHaveBeenCalled();
+});
+
 it('单格工具可以点障碍，滑动取消使用', () => {
   const { view, state, swipe, tap, swap } = setup();
   state.grid[1][1].blocker = { type: 'crate', hp: 1, maxHp: 1 };
@@ -308,20 +375,52 @@ it('换位落稳且不再参与后续动画的棋子可以马上接下一划', a
   expect(view['visGrid']).toEqual(state.grid);
 });
 
+it('两个独立机关能同时上弦，重复点正在转动的机关不会多扣一步', async () => {
+  const { view, swipe, turn } = setup();
+  const state = startPuzzle(2);
+  view.syncFromState(state);
+  const tracks: Promise<boolean>[] = [];
+  turn.mockImplementation(key => {
+    const step = performTurn(state, key);
+    expect(step.valid).toBe(true);
+    view.setBusy(true);
+    tracks.push(view.playTimeline(step.events, state));
+  });
+  swipe(1.5, 1.5, 0, 0);
+  swipe(1.5, 1.5, 0, 0);
+  expect(turn).toHaveBeenCalledTimes(1);
+  swipe(1.5, 4.5, 0, 0);
+  expect(turn).toHaveBeenCalledTimes(2);
+  expect(view['theatre'].turns.size).toBe(2);
+  expect(state.movesUsed).toBe(2);
+  for (let i = 0; i < 500 && view['playing'].size; i++) {
+    view['update'](.04);
+    await Promise.resolve();
+  }
+  expect((await Promise.all(tracks)).filter(Boolean)).toHaveLength(1);
+  expect(state.status).toBe('won');
+  expect(view['visGrid']).toEqual(state.grid);
+});
+
 it.each([
-  ['copter', 'boomerangs', 9], ['rocket_h', 'beams', 6], ['bomb', 'waves', 4],
-] as const)('彩虹球合成的 %s 在同一帧全部出发，命中后才补棋', async (power, layer, count) => {
+  ['copter', 'boomerangs'], ['rocket_h', 'beams'], ['bomb', 'waves'],
+] as const)('彩虹球合成的 %s 在同一帧全部出发，命中后才补棋', async (power, layer) => {
   const { view, state } = setup();
   const a = { r: 3, c: 2 }, b = { r: 3, c: 3 };
   state.grid[3][2].piece = { id: state.nextPieceId++, kind: 'power', power: 'rainbow' };
   state.grid[3][3].piece = { id: state.nextPieceId++, kind: 'power', power };
   view.syncFromState(state);
+  const count = Math.max(...state.level.colors.map(color =>
+    state.grid.flat().filter(cell => cell.piece?.kind === 'animal' && cell.piece.color === color).length));
   const { events } = performSwap(state, a, b);
   const playback = view.playTimeline(events, state);
-  for (let i = 0; i < 120 && !view[layer].length; i++) {
+  let castDuration = 0;
+  for (let i = 0; i < 160 && !view[layer].length; i++) {
     view['update'](.02);
     await Promise.resolve();
+    for (const fx of view['rainbows']) castDuration = fx.duration;
   }
+  expect(castDuration).toBe(1960);
   expect(view[layer]).toHaveLength(count);
   expect(view[layer].every(fx => fx.t === 0)).toBe(true);
   for (let i = 0; i < 500 && view['playing'].size; i++) {
@@ -330,6 +429,7 @@ it.each([
   }
   expect(await playback).toBe(true);
   expect(view['syncedScore']).toBe(state.score);
+  expect(view['visGrid']).toEqual(state.grid);
 });
 
 it('普通和超级迪斯科球待机时保持静止，激活后从第一帧放大并加速', () => {
@@ -340,7 +440,7 @@ it('普通和超级迪斯科球待机时保持静止，激活后从第一帧放�
   const sprite = vi.fn();
   const idle = () => {
     sprite.mockClear();
-    view.frame({ sprite, layout: vi.fn(), paint: vi.fn() } as never, .4);
+    view.frame({ sprite, layout: vi.fn(), paintFloor: vi.fn(), paintLights: vi.fn() } as never, .4);
     return sprite.mock.calls.filter(([key]) => key === 'power:rainbow' || key === 'power:super_rainbow');
   };
   const start = idle();
@@ -348,8 +448,9 @@ it('普通和超级迪斯科球待机时保持静止，激活后从第一帧放�
   expect(idle()).toEqual(start);
 
   const drawImage = vi.fn();
+  const gradient = () => ({ addColorStop() {} });
   const ctx = { drawImage, save() {}, restore() {}, beginPath() {}, moveTo() {}, quadraticCurveTo() {},
-    fill() {}, fillRect() {}, createRadialGradient: () => ({ addColorStop() {} }) };
+    arc() {}, stroke() {}, rotate() {}, fill() {}, fillRect() {}, createLinearGradient: gradient, createRadialGradient: gradient };
   const frames = [0, 100, 200, 300, 400, 500].map(elapsed => {
     drawRainbow(ctx as never, { kind: 'cast', origin: { r: 0, c: 0 }, elapsed, duration: 1185, superMode: false, color: '#fff', rays: [] }, 46);
     const [, x, y, , , , , size] = drawImage.mock.lastCall!;
@@ -369,9 +470,11 @@ it('迪斯科球按激光到达顺序爆开，扫射途中仍能看见未命中�
   const playing = view.playTimeline(events, state);
   const fx = [...view['rainbows']][0];
   if (fx.kind !== 'cast') throw Error('未触发激光');
-  expect(fx.rays[1].arrival - fx.rays[0].arrival).toBe(40);
+  expect(fx.rays[0].arrival).toBe(560);
+  expect(fx.rays[1].arrival - fx.rays[0].arrival).toBe(55);
+  expect(fx.duration - fx.rays.at(-1)!.arrival).toBe(320);
   const ids = fx.rays.map(({ pos: { r, c } }) => view['visGrid'][r][c].piece!.id);
-  for (let i = 0; i < 75; i++) {
+  for (let i = 0; i < 80; i++) {
     view['update'](.01);
     await Promise.resolve();
   }
@@ -385,6 +488,36 @@ it('迪斯科球按激光到达顺序爆开，扫射途中仍能看见未命中�
   expect(await playing).toBe(true);
   expect(view['rainbows'].size).toBe(0);
   expect(view['syncedScore']).toBe(state.score);
+});
+
+it('双球围绕中点合并，波前由近到远命中，余光结束后才补棋', async () => {
+  const { view, state } = setup();
+  const a = { r: 3, c: 2 }, b = { r: 3, c: 3 };
+  for (const p of [a, b]) state.grid[p.r][p.c].piece = { id: state.nextPieceId++, kind: 'power', power: 'rainbow' };
+  view.syncFromState(state);
+  const near = state.grid[2][2].piece!.id, far = state.grid[0][5].piece!.id;
+  const { events } = performSwap(state, a, b);
+  const playback = view.playTimeline(events, state);
+  const advance = async (ms: number) => {
+    for (let i = 0; i < ms; i += 10) {
+      view['update'](.01);
+      await Promise.resolve();
+    }
+  };
+  await advance(920);
+  const fx = [...view['rainbows']][0];
+  expect(fx).toMatchObject({ kind: 'wave', origin: { r: 3, c: 2.5 }, duration: 1460 });
+  await advance(740);
+  expect(view['visPieces'].has(near)).toBe(false);
+  expect(view['visPieces'].has(far)).toBe(true);
+  await advance(610);
+  expect(view['visPieces'].has(far)).toBe(false);
+  expect(view['rainbows'].has(fx)).toBe(true);
+  expect(view['visGrid'][0][5].piece).toBeNull();
+  await advance(6000);
+  expect(await playback).toBe(true);
+  expect(view['rainbows'].size).toBe(0);
+  expect(view['visGrid']).toEqual(state.grid);
 });
 
 it.each(['single', 'rainbow', 'copter', 'rocket_h', 'bomb'] as const)(
@@ -412,6 +545,9 @@ it.each(['single', 'rainbow', 'copter', 'rocket_h', 'bomb'] as const)(
     expect(start).toHaveBeenCalledOnce();
     expect(light).toHaveBeenCalled();
     expect(release).toHaveBeenCalledOnce();
+    if (partner !== 'single') {
+      expect(release).toHaveBeenCalledWith(partner === 'rainbow' ? 'double' : partner === 'rocket_h' ? 'rocket' : partner);
+    }
     expect(finish).toHaveBeenCalledOnce();
     expect(start).toHaveBeenCalledBefore(light);
     expect(light).toHaveBeenCalledBefore(release);
